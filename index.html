@@ -154,6 +154,7 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 .loading{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted)}
 .hint{transition:opacity .4s}
 .hint.rest{opacity:0;pointer-events:none}
+.undotoast:not([hidden]) ~ .hint{display:none} /* the Undo bar sits where the tip is: while it shows, the tip waits */
 /* phones: the buttons over the 3D room in two tidy rows (views + undo, then linking / AR + photos), the tip small and out of the way */
 @media (max-width:760px){
   .views{top:8px;left:8px}
@@ -171,7 +172,6 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
   .undotoast{bottom:8px}
   .viewer:has(.pad:not([hidden])) .hint{right:166px}
   .pad{right:8px;bottom:8px}
-  .undotoast:not([hidden]) ~ .hint{display:none}
   .sizetags span{font-size:11px}
   .swapbar{left:8px;right:8px;bottom:8px;transform:none;width:auto;max-width:none;flex-wrap:wrap;justify-content:center;gap:6px;padding:8px}
   .swapbar .nm{order:-1;flex:1 0 100%;font-size:12.5px}
@@ -2435,11 +2435,17 @@ const yawPitch={yaw:0,pitch:0};
 const walkPos=new THREE.Vector3();
 const PHONE=matchMedia("(max-width:760px)"); // phone layout (same width as the CSS)
 const TAP=matchMedia("(hover:none)").matches?"Ťuknite":"Kliknite"; // touch screens tap, computers click
-const hints={
+const HINTS_SHORT={ // phones: one short line, the room needs the space
+  top:"Ťuknite na predmet: iné modely. Podržte a ťahajte: presun.",
+  orbit:"Ťuknite na predmet: iné modely. Podržte a ťahajte: presun.",
+  walk:"Ťahaním sa rozhliadate, šípkami chodíte."
+};
+const HINTS_LONG={
   top:`Pôdorys zhora. ${TAP} na predmet a vyberte iný model. Podržaním a ťahaním ho presuniete. Ťahaním po podlahe posúvate pohľad, priblížite prstami alebo kolieskom.`,
   orbit:`${TAP} na predmet a vyberte iný model. Podržaním a ťahaním presuniete predmet, dvere aj okno. Ťahaním otáčate miestnosť, priblížite prstami alebo kolieskom.`,
   walk:TAP==="Ťuknite"?"Ťahaním sa rozhliadate, chodíte šípkami vpravo dole. Ťuknite na predmet a vyberte iný model.":"Ťahaním sa rozhliadate, chodíte šípkami, klávesmi W A S D alebo tlačidlami vpravo dole. Kliknite na predmet a vyberte iný model."
 };
+const hints={ get top(){ return (PHONE.matches&&TAP==="Ťuknite"?HINTS_SHORT:HINTS_LONG).top; }, get orbit(){ return (PHONE.matches&&TAP==="Ťuknite"?HINTS_SHORT:HINTS_LONG).orbit; }, get walk(){ return (PHONE.matches&&TAP==="Ťuknite"?HINTS_SHORT:HINTS_LONG).walk; } };
 function aspect(){ return Math.max(0.3,viewer.clientWidth/Math.max(1,viewer.clientHeight)); }
 function setView(v){
   view=v; invalidate();
@@ -2470,9 +2476,24 @@ function setView(v){
       orbit.enableRotate=true;
       const d=(span/2)/Math.tan(half)/Math.min(1,aspect())*1.25;
       camera.position.set(d*0.55,d*0.75,d*0.7); orbit.target.set(0,H*0.35,0);
+      camUntouched=true; clearLabels();
     }
     camera.updateProjectionMatrix(); orbit.update();
   }
+}
+// the wall size labels float above the walls: keep them out from under the buttons at the top (lift the view a little and step back).
+// Runs when 3D view is set up, and again after a rebuild or resize while the person has not turned the view themselves (the buttons can
+// change size after the first frame, e.g. AR / VR appears once the browser has said what it supports).
+var camUntouched=true; orbit.addEventListener("start",()=>{ camUntouched=false; });
+if(window.ResizeObserver){ const ro=new ResizeObserver(()=>clearLabels()); document.querySelectorAll(".views,.undos,.xrbar,.photos").forEach(el=>ro.observe(el)); }
+function clearLabels(){
+  if(view!=="orbit"||!camUntouched||!labels.length) return;
+  const vr=viewer.getBoundingClientRect(), bars=[...document.querySelectorAll(".views,.undos,.xrbar,.photos")].map(el=>el.getBoundingClientRect()).filter(r=>r.height);
+  const under=()=>{ camera.lookAt(orbit.target); camera.updateMatrixWorld(); return labels.some(l=>{ const p=l.getWorldPosition(new THREE.Vector3()).project(camera);
+    const x=vr.left+(p.x+1)/2*vr.width, y=vr.top+(1-p.y)/2*vr.height; return bars.some(r=>x>r.left-50&&x<r.right+50&&y>r.top-14&&y<r.bottom+14); }); };
+  let moved=false;
+  for(let i=0;i<8&&under();i++){ const off=camera.position.clone().sub(orbit.target), d=off.length(); off.multiplyScalar(1.04); orbit.target.y+=0.06*d; camera.position.copy(orbit.target).add(off); moved=true; }
+  if(moved){ orbit.update(); invalidate(); }
 }
 function applyLook(){
   camera.position.copy(walkPos);
@@ -2663,7 +2684,7 @@ function photoLabels(){ const t=photoTxt(); if(!$("photoBtn").disabled) $("photo
 photoLabels(); if(PHONE.addEventListener) PHONE.addEventListener("change",photoLabels);
 // phones: the tip under the room shows when it changes, then fades after a few seconds or at the first touch, so it does not cover the room
 { const h=$("hint"); let t=0; const rest=()=>{ if(!h.textContent.startsWith("Miestnosť je prázdna")) h.classList.add("rest"); }; // the empty-room tip stays: it says where to start
-  const show=()=>{ h.classList.remove("rest"); clearTimeout(t); if(PHONE.matches) t=setTimeout(rest,7000); };
+  const show=()=>{ h.classList.remove("rest"); clearTimeout(t); if(PHONE.matches) t=setTimeout(rest,5000); };
   new MutationObserver(show).observe(h,{childList:true,characterData:true,subtree:true}); show();
   renderer.domElement.addEventListener("pointerdown",()=>{ if(PHONE.matches&&!carry){ clearTimeout(t); t=setTimeout(rest,1500); } }); }
 
@@ -2716,7 +2737,7 @@ function rebuild(){
   const st=readState(), shape=JSON.stringify([st.L,st.W,st.H]);
   build(st); noteStep();
   if(shape!==lastShape){ lastShape=shape; setView(view); }
-  else { ceiling.visible=view==="walk"; labels.forEach(l=>l.visible=view!=="walk"); }
+  else { ceiling.visible=view==="walk"; labels.forEach(l=>l.visible=view!=="walk"); clearLabels(); }
   emptyHint(st);
 }
 // Official manufacturer 3D models (from Laufen/Jika BIM downloads), embedded as GLB. Until one loads, the hand-built model is shown.
