@@ -1486,6 +1486,96 @@ function buildPark(){
       birds.instanceMatrix.needsUpdate=true;
       if(view!=="top"&&!renderer.xr.isPresenting) redraw=Math.max(redraw,2); }; // keep the birds moving (walk and 3D views)
     P.add(birds); }
+  // animals (Rob, 24 Dec): a few rabbits, one deer and a little spotted fawn, calmly eating grass and minding their own business.
+  // Built from a few smooth balls each, one instanced mesh per kind, so the headset draws all of them in 4 calls. Their heads (and the deer's legs)
+  // move in the shader from one number per animal; where they stand and look is worked out just before drawing, like the birds. Own random
+  // stream, so the trees and bushes stay exactly where they were. Nobody can walk out to the deer: they graze beyond the path (walk limit).
+  { const ar=parkRand(1224), lc=h=>lin(h), V=new THREE.Vector3(), E=new THREE.Euler(0,0,0,"YXZ");
+    const ball=new THREE.SphereGeometry(1,12,8), dot=new THREE.SphereGeometry(1,6,4), stick=new THREE.CylinderGeometry(1,1,1,7);
+    // one animal: parts [geometry, position, scale, rotation x, rotation z, colour, kind, pivot]; kind 1 = head (nods round the pivot), 2/3 = legs swinging in turn
+    const body=parts=>{ let n=0; const fl=parts.map(p=>{ const m=new THREE.Matrix4().compose(V.set(...p[1]),q.setFromEuler(E.set(p[3]||0,0,p[4]||0)),new THREE.Vector3(...p[2]));
+        const g=p[0].toNonIndexed().applyMatrix4(m); n+=g.attributes.position.count; return [g,p]; });
+      const out=new THREE.BufferGeometry(), pos=new Float32Array(n*3), nor=new Float32Array(n*3), col=new Float32Array(n*3), kind=new Float32Array(n), piv=new Float32Array(n*3); let o=0;
+      fl.forEach(([g,p])=>{ const c=lc(p[5]), k=g.attributes.position.count; pos.set(g.attributes.position.array,o*3); nor.set(g.attributes.normal.array,o*3);
+        for(let i=0;i<k;i++){ const j=o+i, sh=0.82+0.18*Math.max(0,g.attributes.normal.getY(i)); col[j*3]=c.r*sh; col[j*3+1]=c.g*sh; col[j*3+2]=c.b*sh; kind[j]=p[6]||0; const pv=p[7]||[0,0,0]; piv[j*3]=pv[0]; piv[j*3+1]=pv[1]; piv[j*3+2]=pv[2]; }
+        o+=k; g.dispose(); });
+      out.setAttribute("position",new THREE.BufferAttribute(pos,3)); out.setAttribute("normal",new THREE.BufferAttribute(nor,3)); out.setAttribute("color",new THREE.BufferAttribute(col,3));
+      out.setAttribute("aKind",new THREE.BufferAttribute(kind,1)); out.setAttribute("aPiv",new THREE.BufferAttribute(piv,3)); out.computeBoundingSphere(); return out; };
+    // rabbit, facing +z, feet on y=0
+    const rb="#8c7863", rbD="#6e5c4a", NK=[0,0.17,0.07];
+    const rabbitGeo=body([[ball,[0,0.12,-0.01],[0.105,0.1,0.15],-0.15,0,rb],[ball,[0,0.1,-0.09],[0.12,0.1,0.11],0,0,rbD],[ball,[0,0.12,-0.2],[0.04,0.04,0.035],0,0,"#f1ece4"],
+      [ball,[0.07,0.035,-0.07],[0.035,0.035,0.09],0,0,rbD],[ball,[-0.07,0.035,-0.07],[0.035,0.035,0.09],0,0,rbD],[ball,[0.035,0.03,0.09],[0.022,0.03,0.03],0,0,rb],[ball,[-0.035,0.03,0.09],[0.022,0.03,0.03],0,0,rb],
+      [ball,[0,0.2,0.12],[0.065,0.062,0.08],0.25,0,rb,1,NK],[ball,[0,0.185,0.19],[0.03,0.028,0.025],0,0,"#d9cfc2",1,NK],[dot,[0.045,0.215,0.14],[0.012,0.014,0.014],0,0,"#1a1410",1,NK],[dot,[-0.045,0.215,0.14],[0.012,0.014,0.014],0,0,"#1a1410",1,NK],
+      [ball,[0.028,0.3,0.09],[0.018,0.075,0.034],-0.25,-0.18,rb,1,NK],[ball,[-0.028,0.3,0.09],[0.018,0.075,0.034],-0.25,0.18,rb,1,NK]]);
+    // deer and fawn: same build, the fawn with a big head, long ears, no antlers and white dots on its back (Rob: "little Bambi with these white dots")
+    const deerGeo=fawn=>{ const c=fawn?"#a66a3c":"#8a5a36", dk="#4e3524", NP=[0,0.92,0.36], hs=fawn?1.22:1, P=[
+        [ball,[0,0.85,0],[0.2,0.22,0.47],0,0,c],[ball,[0,0.75,0.02],[0.15,0.12,0.36],0,0,"#c9a27a"],[ball,[0,0.87,-0.425],[0.11,0.13,0.05],0,0,"#efe7da"],[ball,[0,0.97,-0.48],[0.04,0.06,0.03],0.5,0,fawn?"#efe7da":c],
+        [ball,[0,1.15,0.52],[0.085,0.3,0.095],0.6,0,c,1,NP],[ball,[0,1.08,0.56],[0.06,0.2,0.07],0.6,0,"#e9dfd0",1,NP],
+        [ball,[0,1.42,0.72],[0.075*hs,0.08*hs,0.13*hs],0.35,0,c,1,NP],[dot,[0,1.37,0.83],[0.04,0.04,0.035],0,0,"#241812",1,NP],
+        [dot,[0.065*hs,1.45,0.72],[0.013,0.017,0.017],0,0,"#120c08",1,NP],[dot,[-0.065*hs,1.45,0.72],[0.013,0.017,0.017],0,0,"#120c08",1,NP],
+        [ball,[0.08*hs,1.53,0.64],[0.03*hs,0.085*hs,0.05*hs],-0.2,-0.8,c,1,NP],[ball,[-0.08*hs,1.53,0.64],[0.03*hs,0.085*hs,0.05*hs],-0.2,0.8,c,1,NP]];
+      [[0.1,0.3,2],[-0.1,0.3,3],[0.1,-0.3,3],[-0.1,-0.3,2]].forEach(([x,z,k])=>{ const pv=[x,0.82,z];
+        P.push([stick,[x,0.42,z],[0.032,0.8,0.032],0,0,c,k,pv],[stick,[x,0.03,z],[0.036,0.06,0.036],0,0,dk,k,pv]); if(z<0) P.push([ball,[x,0.78,z],[0.08,0.2,0.13],0,0,c,k,pv]); });
+      if(fawn){ const sr=parkRand(77711); for(let i=0;i<26;i++){ const a=-0.9+sr()*1.8, s=sr()<0.5?1:-1, zz=-0.38+sr()*0.72, ex=Math.sqrt(Math.max(0,1-(zz/0.47)**2)), el=0.35+a*0.5;
+          P.push([dot,[s*0.2*ex*Math.cos(el)*1.02,0.85+0.22*ex*Math.sin(el)*1.02,zz],[0.032,0.03,0.04],0,0,"#f6f1e6"]); } }
+      else [1,-1].forEach(s=>{ P.push([stick,[s*0.06,1.62,0.68],[0.012,0.24,0.012],-0.2,-s*0.35,"#d9c7a4",1,NP],[stick,[s*0.1,1.68,0.76],[0.01,0.13,0.01],0.9,-s*0.2,"#d9c7a4",1,NP],[stick,[s*0.12,1.76,0.62],[0.009,0.12,0.009],-0.5,-s*0.5,"#d9c7a4",1,NP]); });
+      return body(P); };
+    const amat=new THREE.MeshStandardMaterial({color:0xffffff,roughness:0.95,vertexColors:true});
+    amat.onBeforeCompile=sh=>{ sh.vertexShader="attribute float aKind;\nattribute vec3 aPiv;\nattribute vec2 aAnim;\n"+sh.vertexShader
+      .replace("#include <beginnormal_vertex>","#include <beginnormal_vertex>\n  float an = aKind<0.5 ? 0.0 : (aKind<1.5 ? aAnim.x : (aKind<2.5 ? 1.0 : -1.0)*sin(aAnim.y)*0.42);\n  float cA=cos(an), sA=sin(an); mat3 rX=mat3(1.,0.,0., 0.,cA,sA, 0.,-sA,cA);\n  objectNormal = rX*objectNormal;")
+      .replace("#include <begin_vertex>","#include <begin_vertex>\n  transformed = rX*(transformed-aPiv)+aPiv;"); };
+    // where each kind may stand: rabbits on the lawn inside the path, the deer and fawn in the grass beyond it, never in a trunk or a bush
+    const okAt=(x,z,r0,r1,gap)=>{ const d=Math.hypot(x,z); if(d<r0||d>r1) return false; for(const b of block) if((x-b.x)**2+(z-b.z)**2<(b.r+gap)**2) return false; return true; };
+    const spotNear=(x,z,rad,r0,r1,gap)=>{ for(let k=0;k<40;k++){ const a=ar()*Math.PI*2, d=Math.sqrt(ar())*rad, nx=x+Math.cos(a)*d, nz=z+Math.sin(a)*d; if(okAt(nx,nz,r0,r1,gap)) return [nx,nz]; } return [x,z]; };
+    const nearMum=m=>{ for(let k=0;k<40;k++){ const a=ar()*Math.PI*2, d=1.1+ar()*1.1, x=m.x+Math.cos(a)*d, z=m.z+Math.sin(a)*d; if(okAt(x,z,11.4,16,0.7)) return [x,z]; } return [m.x+1.3,m.z+1.1]; }; // the fawn stays a step or two from its mother, never inside her
+    const mk=(geo,list)=>{ const im=new THREE.InstancedMesh(geo,amat,list.length); im.frustumCulled=false; im.castShadow=im.receiveShadow=false;
+      const an=new THREE.InstancedBufferAttribute(new Float32Array(list.length*2),2); an.setUsage(THREE.DynamicDrawUsage); geo.setAttribute("aAnim",an); P.add(im); return im; };
+    const R=[]; for(let i=0;i<5&&R.length<5;i++){ let s; for(let k=0;k<60;k++){ const a=ar()*Math.PI*2, d=4.8+ar()*3.4; if(okAt(Math.cos(a)*d,Math.sin(a)*d,4.6,8.4,0.3)){ s=[Math.cos(a)*d,Math.sin(a)*d]; break; } }
+      if(s) R.push({x:s[0],z:s[1],hx:s[0],hz:s[1],yaw:ar()*6.28,st:"eat",t:1+ar()*5,head:0.5,ph:ar()*6,hop:null,y:0}); }
+    let dh=null; for(let k=0;k<80&&!dh;k++){ const a=ar()*Math.PI*2, d=12.2+ar()*2.5, x=Math.cos(a)*d, z=Math.sin(a)*d; if(okAt(x,z,11.6,15.5,1.2)&&okAt(x+1.4,z+1.4,11.6,16,0.8)) dh=[x,z]; }
+    dh=dh||[0,13.5];
+    const D=[{x:dh[0],z:dh[1],hx:dh[0],hz:dh[1],yaw:ar()*6.28,st:"graze",t:4+ar()*4,head:2.0,legs:0,ph:ar()*6,tx:0,tz:0,s:1,k:"deer"},
+             {x:dh[0]+1.3,z:dh[1]+1.1,hx:dh[0],hz:dh[1],yaw:ar()*6.28,st:"graze",t:2+ar()*3,head:2.0,legs:0,ph:ar()*6,tx:0,tz:0,s:0.6,k:"fawn"}];
+    const rabbits=mk(rabbitGeo,R), deer=mk(deerGeo(false),[D[0]]), fawn=mk(deerGeo(true),[D[1]]);
+    // a soft dark patch under each, so they stand on the grass instead of floating over it
+    const blob=new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.32,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,
+      map:parkTex(64,64,(x,w,h)=>{ x.fillStyle="#000"; x.fillRect(0,0,w,h); const g=x.createRadialGradient(32,32,0,32,32,31); g.addColorStop(0,"#fff"); g.addColorStop(0.6,"#808080"); g.addColorStop(1,"#000"); x.fillStyle=g; x.fillRect(0,0,w,h); })});
+    blob.alphaMap=blob.map; blob.map=null; const shadows=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),blob,R.length+2); shadows.frustumCulled=false; shadows.renderOrder=1; P.add(shadows);
+    const turn=(from,to,max)=>{ let d=((to-from+Math.PI)%(Math.PI*2)+Math.PI*2)%(Math.PI*2)-Math.PI; return from+Math.max(-max,Math.min(max,d)); };
+    const ease=(v,to,k)=>v+(to-v)*Math.min(1,k);
+    const put=(im,i,a,y,pitch,s)=>{ q.setFromEuler(E.set(pitch,a.yaw,0)); ps.set(a.x,-0.05+y,a.z); sc.setScalar(s); m4.compose(ps,q,sc); im.setMatrixAt(i,m4); };
+    const putShadow=(i,a,w,l)=>{ q.setFromAxisAngle(up,a.yaw); ps.set(a.x,-0.043,a.z); sc.set(w,1,l); m4.compose(ps,q,sc); shadows.setMatrixAt(i,m4); };
+    const walker=new THREE.Vector3(); let last=performance.now(), now=0;
+    const step=(cam)=>{ const tn=performance.now(), dt=Math.min(0.1,(tn-last)/1000); last=tn; if(dt<=0) return; now+=dt;
+      const near=(view==="walk"||renderer.xr.isPresenting)&&cam; if(near){ cam.getWorldPosition(walker); P.worldToLocal(walker); }
+      R.forEach((a,i)=>{ a.t-=dt;
+        // someone walks up to a rabbit: it hops off a little way, then settles to eat again
+        if(near&&a.st!=="run"&&(walker.x-a.x)**2+(walker.z-a.z)**2<1.7*1.7){ const g=Math.atan2(a.x-walker.x,a.z-walker.z); let s=null;
+          for(const o of [0,0.6,-0.6,1.2,-1.2]){ const tx=a.x+Math.sin(g+o)*2.4, tz=a.z+Math.cos(g+o)*2.4; if(okAt(tx,tz,4.4,8.6,0.25)){ s=[tx,tz]; break; } }
+          if(s){ a.st="run"; a.tx=s[0]; a.tz=s[1]; a.hop=null; a.wait=0; } }
+        if(a.st==="eat"){ a.head=ease(a.head,0.55+0.07*Math.sin(now*13+a.ph),dt*8); if(a.t<0){ if(ar()<0.6){ const s=spotNear(a.hx,a.hz,1.6,4.6,8.4,0.3); a.st="hop"; a.tx=s[0]; a.tz=s[1]; a.wait=0; } else { a.st="sit"; a.t=1.5+ar()*3; } } }
+        else if(a.st==="sit"){ a.head=ease(a.head,-0.2,dt*6); if(a.t<0){ a.st="eat"; a.t=3+ar()*6; } }
+        else { const fast=a.st==="run"; a.head=ease(a.head,0,dt*8);
+          if(a.hop){ const h=a.hop; h.u+=dt/(fast?0.26:0.34); const u=Math.min(1,h.u); a.x=h.x0+(h.x1-h.x0)*u; a.z=h.z0+(h.z1-h.z0)*u; a.y=Math.sin(Math.PI*u)*(fast?0.13:0.09); a.pitch=-0.25*Math.cos(Math.PI*u);
+            if(u>=1){ a.hop=null; a.y=0; a.pitch=0; a.wait=fast?0.05:0.15+ar()*0.35; } }
+          else if((a.wait-=dt)<=0){ const dx=a.tx-a.x, dz=a.tz-a.z, d=Math.hypot(dx,dz);
+            if(d<0.06){ a.st="eat"; a.t=fast?2+ar()*3:3+ar()*6; if(fast){ a.hx=a.x; a.hz=a.z; } }
+            else { const L=Math.min(d,fast?0.6:0.3+ar()*0.15); a.yaw=Math.atan2(dx,dz); a.hop={x0:a.x,z0:a.z,x1:a.x+dx/d*L,z1:a.z+dz/d*L,u:0}; } } }
+        put(rabbits,i,a,a.y||0,a.pitch||0,1); rabbits.geometry.attributes.aAnim.setXY(i,a.head,0); putShadow(i,a,0.22,0.34); });
+      D.forEach((a,i)=>{ a.t-=dt; const fawnK=a.k==="fawn", mum=D[0];
+        if(a.st==="graze"){ a.head=ease(a.head,2.1+0.06*Math.sin(now*5+a.ph),dt*2.5); if(a.t<0){ if(ar()<0.45){ a.st="look"; a.t=2+ar()*3; } else { const s=fawnK?nearMum(mum):spotNear(a.hx,a.hz,2.6,11.6,15.8,1.0); a.st="walk"; a.tx=s[0]; a.tz=s[1]; } } }
+        else if(a.st==="look"){ a.head=ease(a.head,0.05,dt*2); if(a.t<0){ a.st="graze"; a.t=fawnK?3+ar()*5:6+ar()*9; } }
+        else { a.head=ease(a.head,0.3,dt*2); const dx=a.tx-a.x, dz=a.tz-a.z, d=Math.hypot(dx,dz), want=Math.atan2(dx,dz);
+          a.yaw=turn(a.yaw,want,dt*1.1); const facing=Math.cos(want-a.yaw), sp=(fawnK?0.55:0.42)*Math.max(0,facing);
+          if(d<0.12){ a.st="graze"; a.t=fawnK?3+ar()*5:6+ar()*9; } else { a.x+=Math.sin(a.yaw)*sp*dt; a.z+=Math.cos(a.yaw)*sp*dt; a.legs+=dt*(fawnK?10:7.5)*Math.max(0.25,facing); } }
+        if(fawnK&&a.st!=="walk"){ const md=Math.hypot(a.x-mum.x,a.z-mum.z); if(md<1.0){ const s=nearMum(mum); a.st="walk"; a.tx=s[0]; a.tz=s[1]; } } // mother walked up to it: the fawn steps aside
+        if(fawnK){ const dx=a.x-mum.x, dz=a.z-mum.z, md=Math.hypot(dx,dz)||1e-3; if(md<0.75){ a.x=mum.x+dx/md*0.75; a.z=mum.z+dz/md*0.75; } } // and they never stand inside each other
+        if(a.st!=="walk") a.legs=ease(a.legs,Math.round(a.legs/Math.PI)*Math.PI,dt*4);
+        const im=fawnK?fawn:deer; put(im,0,a,0,0,a.s); im.geometry.attributes.aAnim.setXY(0,a.head,a.legs); putShadow(R.length+i,a,0.55*a.s,1.15*a.s); });
+      [rabbits,deer,fawn].forEach(im=>{ im.instanceMatrix.needsUpdate=true; im.geometry.attributes.aAnim.needsUpdate=true; }); shadows.instanceMatrix.needsUpdate=true; };
+    step(null);
+    rabbits.onBeforeRender=(r,s,cam)=>{ step(cam); if(view!=="top"&&!renderer.xr.isPresenting) redraw=Math.max(redraw,2); }; // keep them moving (walk and 3D views), like the birds
+    P.userData.animals={rabbits:R,deer:D,step}; }
   P.traverse(o=>{ o.userData.noPick=true; if(o.geometry) o.geometry.userData.shared=true; if(o.material) o.material.userData.shared=true; });
   return P;
 }
@@ -2417,7 +2507,7 @@ function build(s){
   lookShade(defs); // soft contact shade under and behind every item and along the room corners
   // material colours are written as sRGB hex codes; convert them once to linear so blacks stay black and colours match the catalogue
   room.traverse(o=>{ const ms=o.material?(Array.isArray(o.material)?o.material:[o.material]):[]; ms.forEach(m=>{ if(m.userData.lin) return; m.userData.lin=true; if(m.color) m.color.convertSRGBToLinear(); if(m.emissive) m.emissive.convertSRGBToLinear(); }); });
-  scene.add(room);
+  scene.add(room); waterAfterBuild(); // running water keeps running through a rebuild
   lookEnvSoon(); // the room light follows every change, a moment later
   updateStats(s);
   const f=$("fit"); const msgs=[];
@@ -2638,6 +2728,12 @@ function dropCarry(){
   MANUAL[c.uid]={wall:c.wall,s:c.s,out:c.out||0}; // no rounding: every pixel counts
   rebuild();
 }
+// running water, kept secret (Rob, 24 Dec): a second quick tap or click on a tap, shower, bath or basin turns its water on or off.
+// The first tap has opened the models as usual; this closes them again. Runs before the other handlers and keeps them from seeing this tap.
+{ let last=null; renderer.domElement.addEventListener("pointerdown",e=>{ if(e.button>0||carry){ last=null; return; } const now=e.timeStamp; // the event's own time: a busy phone may run this late
+  if(last&&now-last.t<500&&Math.hypot(e.clientX-last.x,e.clientY-last.y)<30){ last=null; const t=pickTarget(e);
+    if(t&&!t.obj.userData.door&&!t.obj.userData.win&&wUnit(t.obj,t.tap)){ if(hold&&hold.timer) clearTimeout(hold.timer); hold=null; if(swapper) closeSwapper(); waterToggle(t.obj,t.tap); e.stopImmediatePropagation(); e.preventDefault(); return; } }
+  last={t:now,x:e.clientX,y:e.clientY}; },true); }
 renderer.domElement.addEventListener("pointerdown",e=>{
   if(e.button>0||carry||swapper) return;
   const t=pickTarget(e); if(!t) return;
@@ -2717,13 +2813,128 @@ function walkStep(x,z,dx,dz){
 }
 function doorWide(){ const lf=doorParts[0]; if(!lf||lf.userData.rWide===undefined) return; const r=(view==="walk"||renderer.xr.isPresenting)?lf.userData.rWide:lf.userData.rHalf;
   if(lf.rotation.y!==r){ lf.rotation.y=r; reshadow=true; invalidate(); } }
+// ---------- running water (Rob, 24 Dec) ----------
+// A tap, a shower or a bath can be turned on and off: the shower rains, a basin tap runs into the bowl, a bath tap runs and the bath fills.
+// Kept secret on purpose (Rob): no button or hint mentions it. Computer and phone: double-click / double-tap the tap, shower, bath or basin.
+// VR: the menu button on the left controller (three lines) on what you point at; a short trigger pull on a tap or shower set does the same.
+// Light on purpose (Quest 2): a stream is one open tube, the rain one set of lines, each with one splash disc; the movement runs in the
+// shaders from the clock, so the only work per frame is the bath's level. Off: the meshes are gone and the page again draws only on change.
+// Water in a bath stays when the tap is turned off (static, one draw); it goes with a reload or a different bath.
+const WATER={on:new Map(), level:new Map(), rings:new Map(), t0:performance.now()};
+const W_TAPS=new Set(["basintap","bathtap","bidettap"]), W_SHOWER=new Set(["showerset","showerhead","showertap","concealedtap"]);
+const wTime={value:0}, wRay=new THREE.Raycaster(), wM=new THREE.Matrix4(), wV=new THREE.Vector3();
+const wNow=()=>{ wTime.value=(performance.now()-WATER.t0)/1000; };
+function wUnit(obj,tap){ if(!obj||!obj.userData) return null; const k=obj.userData.key, uid=obj.userData.uid||k;
+  const kind=k==="tub"?"bath":k==="shower"?"shower":(k==="vanity"||k==="bidet")?"basin":null; return kind?{uid,kind,obj}:null; }
+// a short trigger pull in VR is the water only on a tap or a shower fitting; on the rest it still opens the models
+function wTapOnly(obj,tap){ const tk=tap&&tap.userData.tapKey; return !!(tk&&(W_TAPS.has(tk)||W_SHOWER.has(tk))); }
+function wSkip(o,top){ for(let q=o;q&&q!==top;q=q.parent){ if(!q.visible||q.userData.water||q.userData.grip||q.userData.shade) return true; } return false; }
+function wMeshes(obj,inTap){ const out=[]; obj.traverse(o=>{ if(!o.isMesh||wSkip(o,obj)) return; let t=null; for(let q=o;q&&q!==obj;q=q.parent) if(q.userData.tapKey) t=q;
+  if(inTap?t===inTap:!t){ if(!inTap&&o.material===MAT.glass) return; out.push(o); } }); return out; }
+function wPts(meshes,obj){ const pts=[]; obj.updateMatrixWorld(true); const inv=new THREE.Matrix4().copy(obj.matrixWorld).invert();
+  meshes.forEach(o=>{ const a=o.geometry&&o.geometry.attributes.position; if(!a) return; wM.multiplyMatrices(inv,o.matrixWorld); const st=Math.max(1,Math.floor(a.count/2500));
+    for(let k=0;k<a.count;k+=st) pts.push(new THREE.Vector3().fromBufferAttribute(a,k).applyMatrix4(wM)); }); return pts; }
+function wBox(pts){ const b=new THREE.Box3(); pts.forEach(p=>b.expandByPoint(p)); return b; }
+// first thing straight below a point (fixture coordinates), among the given meshes
+function wDown(obj,meshes,p,minDrop){ const o=obj.localToWorld(p.clone()); wRay.set(o,new THREE.Vector3(0,-1,0)); wRay.far=3;
+  const h=wRay.intersectObjects(meshes,false).find(x=>x.distance>minDrop); return h?obj.worldToLocal(h.point.clone()).y:0; }
+// the end of a tap's spout: among its points that reach furthest towards the middle of the basin or bath, the lowest
+function wSpout(tapPts,hostC){ const c=wBox(tapPts).getCenter(new THREE.Vector3()), d=new THREE.Vector2(hostC.x-c.x,hostC.z-c.z); if(d.lengthSq()<1e-6) d.set(0,1); d.normalize();
+  let mx=-1e9; const r=tapPts.map(p=>{ const v=(p.x-c.x)*d.x+(p.z-c.z)*d.y; if(v>mx) mx=v; return v; });
+  let lo=null; tapPts.forEach((p,i)=>{ if(r[i]>mx-0.04&&(!lo||p.y<lo.y)) lo=p; }); // of those, the lowest: the outlet hangs below the lever
+  const s=new THREE.Vector3(); let n=0; tapPts.forEach((p,i)=>{ if(r[i]>mx-0.04&&p.distanceTo(lo)<0.02){ s.x+=p.x; s.z+=p.z; n++; } });
+  return new THREE.Vector3(s.x/n,lo.y-0.003,s.z/n); }
+// where a shower rains from: the highest head among the shower's fittings (a column's rain head, a hand shower on its rail)
+function wHead(obj){ let best=null;
+  obj.traverse(T=>{ const tk=T.userData.tapKey; if(tk!=="showerhead"&&tk!=="showerset") return; const pts=wPts(wMeshes(obj,T),obj); if(!pts.length) return;
+    const top=wBox(pts).max.y, band=pts.filter(p=>p.y>top-0.06), bb=wBox(band), front=band.filter(p=>p.z>(bb.min.z+bb.max.z)/2), fb=wBox(front.length?front:band);
+    const rx=clamp((fb.max.x-fb.min.x)/2,0.04,0.17), h={p:new THREE.Vector3((fb.min.x+fb.max.x)/2,fb.min.y-0.005,Math.max(fb.min.z,fb.max.z-rx)),r:rx};
+    if(!best||h.p.y>best.p.y) best=h; });
+  if(best) return best;
+  const b=wBox(wPts(wMeshes(obj,null),obj)); return {p:new THREE.Vector3((b.min.x+b.max.x)/2,2.05,Math.min(0.3,(b.max.z-b.min.z)/2)),r:0.1}; } // no head in the room: rain from where one would be
+
+const W_VS_STREAM=`varying vec2 vUv; varying vec3 vN; void main(){ vUv=uv; vN=normalize(normalMatrix*normal); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`;
+const W_FS_STREAM=`uniform float uTime; uniform float uLen; varying vec2 vUv; varying vec3 vN;
+  void main(){ float s=(1.0-vUv.y)*uLen; float f=fract(s*14.0-uTime*9.0+sin(vUv.x*25.13)*0.15); float face=abs(vN.z);
+    float a=mix(0.9,0.5,face)*(0.75+0.25*smoothstep(0.2,0.6,f)); vec3 c=mix(vec3(0.55,0.76,0.88),vec3(1.0),0.3*f+0.45*(1.0-face)); gl_FragColor=vec4(c,a); }`;
+const W_VS_RAIN=`attribute vec4 aSeed; attribute float aEnd; uniform float uTime; uniform float uTop; uniform float uLen; uniform float uR0; uniform float uR1; uniform vec2 uC; varying float vA;
+  void main(){ float t=fract(aSeed.z+uTime*aSeed.w*3.4/uLen); float y=min(uTop,uTop-t*uLen+aEnd*0.09); float r=mix(uR0,uR1,t)*aSeed.y;
+    vA=(1.0-0.8*aEnd)*smoothstep(0.0,0.04,t); gl_Position=projectionMatrix*modelViewMatrix*vec4(uC.x+cos(aSeed.x)*r,y,uC.y+sin(aSeed.x)*r,1.0); }`;
+const W_FS_RAIN=`varying float vA; void main(){ gl_FragColor=vec4(0.86,0.93,1.0,0.6*vA); }`;
+const W_VS_SPLASH=`varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`;
+const W_FS_SPLASH=`uniform float uTime; varying vec2 vUv; void main(){ float d=length(vUv-0.5)*2.0; if(d>1.0) discard;
+  float w=fract(d*2.6-uTime*1.7); float ring=smoothstep(0.82,0.97,w)*(1.0-smoothstep(0.97,1.0,w)); float a=(1.0-d)*(0.16+0.55*ring); gl_FragColor=vec4(0.9,0.96,1.0,a); }`;
+function wMat(vs,fs,extra){ return new THREE.ShaderMaterial({vertexShader:vs,fragmentShader:fs,uniforms:Object.assign({uTime:wTime},extra||{}),transparent:true,depthWrite:false}); }
+function wPrep(m){ m.raycast=()=>{}; m.castShadow=m.receiveShadow=false; m.userData.water=true; m.onBeforeRender=wNow; return m; }
+function wStream(g,p,yEnd,r){ const len=Math.max(0.02,p.y-yEnd), geo=new THREE.CylinderGeometry(r,r*0.75,1,10,1,true); geo.translate(0,-0.5,0);
+  const m=wPrep(new THREE.Mesh(geo,wMat(W_VS_STREAM,W_FS_STREAM,{uLen:{value:len}}))); m.position.copy(p); m.scale.y=len; m.renderOrder=3; g.add(m); return m; }
+function wSplash(g,x,y,z,R){ const geo=new THREE.PlaneGeometry(2*R,2*R); geo.rotateX(-Math.PI/2);
+  const m=wPrep(new THREE.Mesh(geo,wMat(W_VS_SPLASH,W_FS_SPLASH))); m.position.set(x,y+0.004,z); m.renderOrder=4; g.add(m); return m; }
+function wRain(g,h,yFloor){ const N=LOOK.lite()?260:420, pos=new Float32Array(N*6), seed=new Float32Array(N*8), end=new Float32Array(N*2);
+  for(let i=0;i<N;i++){ const s=[Math.random()*Math.PI*2,Math.sqrt(Math.random()),Math.random(),0.85+Math.random()*0.3]; for(let e=0;e<2;e++){ seed.set(s,(i*2+e)*4); end[i*2+e]=e; pos.set([h.p.x,h.p.y-e*0.5,h.p.z],(i*2+e)*3); } }
+  const geo=new THREE.BufferGeometry(); geo.setAttribute("position",new THREE.BufferAttribute(pos,3)); geo.setAttribute("aSeed",new THREE.BufferAttribute(seed,4)); geo.setAttribute("aEnd",new THREE.BufferAttribute(end,1));
+  const len=Math.max(0.3,h.p.y-yFloor), m=wPrep(new THREE.LineSegments(geo,wMat(W_VS_RAIN,W_FS_RAIN,{uTop:{value:h.p.y},uLen:{value:len},uR0:{value:h.r*0.85},uR1:{value:h.r*1.3+0.05},uC:{value:new THREE.Vector2(h.p.x,h.p.z)}})));
+  m.frustumCulled=false; m.renderOrder=3; g.add(m); wSplash(g,h.p.x,yFloor,h.p.z,h.r*1.3+0.12); }
+// the inside of a bath, measured once: from its middle, rays out to the inner wall at a few heights
+function wRings(obj,host){ const sides=host.map(o=>{ const m=o.material, k=m&&m.side; if(m) m.side=THREE.DoubleSide; return k; }); // a bath's inside may face either way: measure from both sides
+  try{ return wRings0(obj,host); } finally { host.forEach((o,i)=>{ if(o.material) o.material.side=sides[i]; }); } }
+function wRings0(obj,host){ const p=lastPlaced.find(q=>(q.uid||q.key)===obj.userData.uid)||{}, fw=(p.w||400)/100+0.02, fd=(p.d||400)/100+0.02; // only what stands on the bath's own floor space: a screen swung open reaches far out
+  const b=wBox(wPts(host,obj).filter(v=>v.x>-0.02&&v.x<fw&&v.z<fd&&v.y<1.2)), cx=(b.min.x+b.max.x)/2, cz=(b.min.z+b.max.z)/2, rim=b.max.y;
+  const q=new THREE.Quaternion(); obj.getWorldQuaternion(q);
+  wRay.set(obj.localToWorld(new THREE.Vector3(cx,rim+0.1,cz)),new THREE.Vector3(0,-1,0)); wRay.far=3; // the inside bottom: the lowest surface under the middle, above the bath's own underside
+  const ys=wRay.intersectObjects(host,false).map(h=>obj.worldToLocal(h.point.clone()).y).filter(y=>y>0.08&&y<rim-0.1), yb=ys.length?Math.min(...ys):wDown(obj,host,new THREE.Vector3(cx,rim+0.1,cz),0);
+  // the rim: the height where rays from the middle stop meeting the bath's inside (a screen or a raised end standing higher must not count)
+  let top=yb; for(let y=yb+0.04;y<rim;y+=0.02){ const o=obj.localToWorld(new THREE.Vector3(cx,y,cz)); let n=0;
+    for(let j=0;j<16;j++){ const a=j/16*Math.PI*2; wRay.set(o,wV.set(Math.cos(a),0,Math.sin(a)).applyQuaternion(q)); wRay.far=1.5; if(wRay.intersectObjects(host,false).length) n++; }
+    if(n<16) break; top=y; } // all round: a bath whose rim dips at one end fills only to that lowest point
+  const yt=yb+0.82*(top-yb), K=6, N=32, lv=[];
+  for(let k=0;k<K;k++){ const y=yb+0.006+(yt-yb-0.006)*k/(K-1), o=obj.localToWorld(new THREE.Vector3(cx,y,cz)), rs=[];
+    for(let j=0;j<N;j++){ const a=j/N*Math.PI*2; wRay.set(o,wV.set(Math.cos(a),0,Math.sin(a)).applyQuaternion(q)); wRay.far=2.5; const h=wRay.intersectObjects(host,false)[0];
+      const edge=Math.min(Math.abs(Math.cos(a))>1e-3?(b.max.x-cx)/Math.abs(Math.cos(a)):9,Math.abs(Math.sin(a))>1e-3?(b.max.z-cz)/Math.abs(Math.sin(a)):9)-0.04; // never past the bath's own outline
+      rs.push(Math.min(edge,h?h.distance+0.003:(k?lv[k-1].rs[j]:edge))); }
+    lv.push({y,rs}); }
+  return {cx,cz,yb,yt,lv,N}; }
+function wPool(g,R){ const N=R.N, pos=new Float32Array((N+1)*3), idx=[]; for(let j=0;j<N;j++) idx.push(0,1+(j+1)%N,1+j);
+  const geo=new THREE.BufferGeometry(); geo.setAttribute("position",new THREE.BufferAttribute(pos,3)); geo.setAttribute("normal",new THREE.BufferAttribute(new Float32Array((N+1)*3).map((v,i)=>i%3===1?1:0),3)); geo.setIndex(idx);
+  const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:new THREE.Color(0x4f97ad).convertSRGBToLinear(),transparent:true,opacity:0.62,roughness:0.04,metalness:0.15,depthWrite:false}));
+  m.raycast=()=>{}; m.castShadow=m.receiveShadow=false; m.userData.water=true; m.frustumCulled=false; m.renderOrder=2; g.add(m); return m; }
+function wPoolSet(pool,R,f){ const L=R.lv, t=clamp(f,0,1)*(L.length-1), k=Math.min(L.length-2,Math.floor(t)), u=t-k, y=L[k].y+(L[k+1].y-L[k].y)*u, a=pool.geometry.attributes.position;
+  a.setXYZ(0,R.cx,y,R.cz); for(let j=0;j<R.N;j++){ const r=L[k].rs[j]+(L[k+1].rs[j]-L[k].rs[j])*u, an=j/R.N*Math.PI*2; a.setXYZ(1+j,R.cx+Math.cos(an)*r,y,R.cz+Math.sin(an)*r); }
+  a.needsUpdate=true; pool.visible=f>0.002; return y; }
+function wDrop(obj){ [...obj.children].filter(c=>c.userData.water).forEach(c=>{ obj.remove(c); c.traverse(o=>{ if(o.geometry) o.geometry.dispose(); if(o.material) o.material.dispose(); }); }); }
+// (re)draw the water of one item: running if it is on, else only what stands in a bath
+function wDraw(u){ const obj=u.obj, on=WATER.on.has(u.uid); wDrop(obj); if(!on&&!WATER.level.get(u.uid)) return;
+  const g=new THREE.Group(); g.userData.water=true; obj.add(g); obj.updateMatrixWorld(true);
+  const host=wMeshes(obj,null), hostPts=wPts(host,obj); if(!hostPts.length) return; const hb=wBox(hostPts), hc=hb.getCenter(new THREE.Vector3());
+  if(u.kind==="shower"){ const h=wHead(obj), yf=wDown(obj,host,h.p,0.25); wRain(g,h,yf); return; }
+  const taps=[]; obj.traverse(c=>{ if(W_TAPS.has(c.userData.tapKey)) taps.push(c); }); const tap=taps[0]||null, tp=tap?wPts(wMeshes(obj,tap),obj):[];
+  const sp=tp.length?wSpout(tp,hc):new THREE.Vector3(hc.x,hb.max.y+0.12,hb.min.z+0.08), r=u.kind==="bath"?0.008:tap&&tap.userData.tapKey==="bidettap"?0.004:0.0055;
+  const yHit=wDown(obj,host,sp,0.005);
+  if(u.kind==="basin"){ if(!on) return; const spouts=[]; // a double basin has a tap over each bowl: all of them run
+    (taps.length?taps:[null]).forEach(T=>{ const q=T?(T===tap?tp:wPts(wMeshes(obj,T),obj)):[]; if(!q.length){ if(!T) spouts.push(sp); return; } const tb=wBox(q);
+      if(tb.max.x-tb.min.x>0.45) [q.filter(p=>p.x<(tb.min.x+tb.max.x)/2),q.filter(p=>p.x>=(tb.min.x+tb.max.x)/2)].forEach(h=>{ const c=wBox(h).getCenter(new THREE.Vector3()); spouts.push(wSpout(h,new THREE.Vector3(c.x,0,hc.z))); });
+      else { const c=tb.getCenter(new THREE.Vector3()); spouts.push(taps.length>1?wSpout(q,new THREE.Vector3(c.x,0,hc.z)):wSpout(q,hc)); } });
+    spouts.forEach(p=>{ const y=wDown(obj,host,p,0.005); wStream(g,p,y,r); wSplash(g,p.x,y,p.z,0.06); }); return; }
+  const key=u.uid+"|"+(lastPlaced.find(p=>(p.uid||p.key)===u.uid)||{prod:{}}).prod.id; let R=WATER.rings.get(key); if(!R){ R=wRings(obj,host); WATER.rings.set(key,R); }
+  const pool=wPool(g,R), st=on?wStream(g,sp,yHit,r):null, sl=on?wSplash(g,sp.x,yHit,sp.z,0.09):null; let last=performance.now();
+  const fit=()=>{ const f=WATER.level.get(u.uid)||0, y=wPoolSet(pool,R,f); if(st){ const yy=Math.max(yHit,f>0.002?y:yHit), len=Math.max(0.02,sp.y-yy); st.scale.y=len; st.material.uniforms.uLen.value=len; sl.position.y=yy+0.004; } };
+  fit(); if(on) st.onBeforeRender=()=>{ wNow(); const t=performance.now(), dt=Math.min(0.1,(t-last)/1000); last=t; const f=WATER.level.get(u.uid)||0; if(f<1){ WATER.level.set(u.uid,Math.min(1,f+dt/26)); fit(); } }; }
+function waterToggle(obj,tap){ const u=wUnit(obj,tap); if(!u) return false;
+  if(WATER.on.has(u.uid)) WATER.on.delete(u.uid); else { WATER.on.set(u.uid,u.kind); if(u.kind==="bath"&&!WATER.level.has(u.uid)) WATER.level.set(u.uid,0); }
+  try{ wDraw(u); }catch(e){ WATER.on.delete(u.uid); console.warn("water",e); } invalidate(false); return true; }
+function waterAllOff(){ const was=[...WATER.on.keys()]; WATER.on.clear(); fixtures.forEach(f=>{ const u=wUnit(f); if(u&&was.includes(u.uid)) wDraw(u); }); invalidate(false); return was.length>0; }
+// after every rebuild: the same items keep their water; items gone take theirs with them
+function waterAfterBuild(){ if(!WATER.on.size&&!WATER.level.size) return; const seen=new Set();
+  fixtures.forEach(f=>{ const u=wUnit(f); if(!u||!(WATER.on.has(u.uid)||WATER.level.has(u.uid))) return; seen.add(u.uid); try{ wDraw(u); }catch(e){ console.warn("water",e); } });
+  [...WATER.on.keys()].forEach(k=>{ if(!seen.has(k)) WATER.on.delete(k); }); [...WATER.level.keys()].forEach(k=>{ if(!seen.has(k)) WATER.level.delete(k); }); }
 
 const clock=new THREE.Clock();
 function tick(){
   doorWide();
   if(renderer.xr.isPresenting){ requestAnimationFrame(tick); return; } // AR / VR draws its own frames (see xr.src.js)
   const dt=Math.min(clock.getDelta(),0.05);
-  if(view==="walk"){
+  if(view==="walk"&&window.LINK_FOLLOW&&window.LINK_FOLLOW(dt)){ /* linked headset: this screen shows what the headset wearer sees (sync.src.js) */ }
+  else if(view==="walk"){
     const sp=1.3*dt, fx=Math.sin(yawPitch.yaw), fz=Math.cos(yawPitch.yaw);
     const k=inRoom(walkPos.x,walkPos.z)?1:1.8; // a quicker pace out in the park: the path round is about 60 m
     const st=walkStep(walkPos.x,walkPos.z,(fx*(move.f-move.b)-fz*(move.r-move.l))*sp*k,(fz*(move.f-move.b)+fx*(move.r-move.l))*sp*k); walkPos.x=st.x; walkPos.z=st.z;
@@ -2733,6 +2944,7 @@ function tick(){
     // and the floor flickered against the slab under it, half grey at some distances (Rob, 24 Dec, on a Mac)
     const nr=THREE.MathUtils.clamp(camera.position.distanceTo(orbit.target)*0.025,0.05,1.5); if(Math.abs(camera.near-nr)>nr*0.05){ camera.near=nr; camera.updateProjectionMatrix(); } }
   if(fadeWalls()) reshadow=true; if(swapper){ updateSwapper(dt); invalidate(); }
+  if(WATER.on.size) invalidate(false); // running water moves, so it is drawn every frame (no shadow work); off: back to drawing only on change
   if(redraw>0||!camera.matrixWorld.equals(lastCam)||!camera.projectionMatrix.equals(lastProj)){
     if(reshadow){ renderer.shadowMap.needsUpdate=true; reshadow=false; }
     renderer.render(scene,camera);
@@ -3622,6 +3834,7 @@ const XR=(()=>{
     }
     const b=i=>!!(gp.buttons[i]&&gp.buttons[i].pressed), edge=(i,name)=>{ const p=b(i), was=st[name]; st[name]=p; return p&&!was; };
     const a=edge(4,"a"), bb=edge(5,"b");
+    if(left&&edge(7,"menu")&&S.mode==="vr"&&!carry){ const h=S.hover[0]||S.hover[1]; if(h?waterToggle(h.f,h.tap):waterAllOff()) pulse(0,0.3,30); return; } // secret (Rob, 24 Dec): the left menu button turns the water of what you point at on or off; pointing at nothing turns all of it off. Never named in a legend.
     const i=left?0:1, rpt=(name,on)=>{ if(!on){ st[name+"T"]=0; return false; } const t=performance.now(); if(!st[name+"T"]){ st[name+"T"]=t+550; return true; } if(t>st[name+"T"]){ st[name+"T"]=t+280; return true; } return false; }; // hold the button to keep stepping
     if(S.mode==="vr"&&!carry){ S.lastHand=bb||a?i:S.lastHand;
       if(a&&left){ st.aT=0; const c=addCtx(); if(c.list.length) openWheel(c,i); else say(["Všetko je už v kúpeľni"],2500); return; } // X: add an item that is not in the room yet
@@ -3697,7 +3910,7 @@ const XR=(()=>{
       if(S.car){ if(S.car.hotDel) removeItem(S.car.c,i); else if(S.car.hotSize>=0) sizePick(S.car.hotSize,i); else if(S.car.hot>=0) carPick(S.car.hot,i); else closeCar(); return; }
       if(S.hover[i]&&!carry){ pointAt(i); S.press={i,t:performance.now(),dir:xrRay.direction.clone(),h:S.hover[i]}; } });
     session.addEventListener("selectend",e=>{ if(!S) return; const i=e.inputSource.handedness==="left"?0:1;
-      if(S.press&&S.press.i===i){ const h=S.press.h; S.press=null; openCar(h,i); return; } // a short pull: show the other models
+      if(S.press&&S.press.i===i){ const h=S.press.h; S.press=null; if(wTapOnly(h.f,h.tap)&&waterToggle(h.f,h.tap)){ pulse(i,0.3,30); return; } openCar(h,i); return; } // a short pull on a tap or shower fitting: its water (a quiet second way in case the headset keeps the menu button); elsewhere: the other models // a short pull: show the other models
       letGo(i); });
     session.addEventListener("squeeze",e=>{ if(!S) return;
       if(S.mode!=="ar"){ if(carry||S.car) return; const back=e.inputSource.handedness==="left"; S.lastHand=back?0:1; // VR: left grip steps back, right grip steps forward again
@@ -3817,7 +4030,8 @@ const LINK=(()=>{
   function send(msg,except){ conns.forEach(c=>{ if(c!==except&&c.open) try{ c.send(msg); }catch(e){} }); }
   function wire(c,g){ c.on("data",m=>{ if(g!==gen||!m) return;
       if(m.t==="hello"){ c.send({t:"state",s:snapshot()}); return; }
-      if(m.t==="state"){ apply(m.s); if(host) send(m,c); } });
+      if(m.t==="state"){ apply(m.s); if(host) send(m,c); }
+      if(m.t==="view"){ gotView(m); if(host) send(m,c); } });
     c.on("open",()=>{ if(g!==gen) return; if(!conns.includes(c)) conns.push(c); if(!host) c.send({t:"hello"}); setStatus("on"); });
     const gone=()=>{ if(g!==gen) return; conns=conns.filter(x=>x!==c); if(!host) again(); else setStatus(conns.length?"on":"alone"); };
     c.on("close",gone); c.on("error",gone); }
@@ -3842,6 +4056,40 @@ const LINK=(()=>{
   function link(c){ code=clean(c); if(code.length!==6){ code=""; return false; } store.set(code); retry=0; connect(); return true; }
   function unlink(){ code=""; store.set(""); drop(); setStatus("off"); }
   setInterval(()=>{ if(!ready||status!=="on"&&status!=="alone"||applying||carry) return; const s=snapshot(), j=JSON.stringify(s); if(j===lastSent) return; lastSent=j; send({t:"state",s}); },250);
+
+  // ----- the headset's view on the other screens -----
+  // While someone is inside VR, the headset sends where its wearer stands and looks, 20 times a second (a few numbers, no picture).
+  // A linked computer or tablet then shows the same view, so the person beside them sees what the wearer sees, and can still click
+  // an item to swap it or change the tiles. "Rozhliadať sa sám" lets that screen look around on its own again.
+  const FKEY="mirad-link-follow", fv={p:new THREE.Vector3(),q:new THREE.Quaternion(),at:0,first:true,on:true,active:false};
+  try{ fv.on=localStorage.getItem(FKEY)!=="0"; }catch(e){}
+  const vp=new THREE.Vector3(), vq=new THREE.Quaternion(), vs=new THREE.Vector3(), r3=x=>Math.round(x*1000)/1000;
+  let sentLive=false;
+  setInterval(()=>{ if(!conns.length) return; const live=renderer.xr.isPresenting;
+    if(live){ camera.matrixWorld.decompose(vp,vq,vs); const m={t:"view",p:[r3(vp.x),r3(vp.y),r3(vp.z)],q:[r3(vq.x),r3(vq.y),r3(vq.z),r3(vq.w)]}; conns.forEach(c=>{ const dc=c.dataChannel; if(c.open&&!(dc&&dc.bufferedAmount>16384)) try{ c.send(m); }catch(e){} }); sentLive=true; } // after each headset frame the camera holds the wearer's eyes in room coordinates
+    else if(sentLive){ sentLive=false; send({t:"view",end:true}); } },50);
+  function gotView(m){ if(renderer.xr.isPresenting) return;
+    if(m.end){ fv.at=0; return; }
+    if(!Array.isArray(m.p)||!Array.isArray(m.q)) return; const n=m.p.concat(m.q); if(n.length!==7||!n.every(Number.isFinite)) return;
+    fv.p.fromArray(m.p); fv.q.fromArray(m.q).normalize(); if(!fv.at) fv.first=true; fv.at=performance.now(); if(fv.on&&!fv.active) startFollow(); paintEye(); }
+  const fresh=()=>fv.at&&performance.now()-fv.at<4000; // the headset sends 20 times a second; a few seconds of silence means it has gone (a clean exit from VR says so at once)
+  function startFollow(){ if(fv.active) return; fv.active=true; fv.first=true; if(view!=="walk") setView("walk"); camera.fov=80; camera.updateProjectionMatrix(); $("pad").hidden=true; invalidate(); paintEye(); } // about the Quest's own field of view
+  function stopFollow(){ if(!fv.active) return; fv.active=false;
+    const d=new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion); walkPos.copy(camera.position); yawPitch.yaw=Math.atan2(d.x,d.z); yawPitch.pitch=Math.asin(clamp(d.y,-1,1)); // carry on walking from where the wearer was
+    if(view==="walk"){ camera.fov=70; camera.updateProjectionMatrix(); $("pad").hidden=false; applyLook(); } invalidate(); paintEye(); }
+  window.LINK_FOLLOW=dt=>{ if(!fv.active) return false;
+    const k=fv.first?1:1-Math.exp(-dt/0.06); fv.first=false; // a short glide hides the gaps between the 20 updates a second
+    camera.position.lerp(fv.p,k); camera.quaternion.slerp(fv.q,k); camera.updateMatrixWorld(); return true; };
+  setInterval(()=>{ const want=fv.on&&fresh()&&!renderer.xr.isPresenting;
+    if(want&&!fv.active) startFollow(); else if(!want&&fv.active) stopFollow(); if(fv.active&&view!=="walk"){ fv.on=false; stopFollow(); } // Plan or 3D picked while following: stay there until "Sledovať okuliare"
+    paintEye(); },200);
+  const eye=document.createElement("div"); eye.className="linkeye"; eye.hidden=true; viewer.appendChild(eye);
+  const eyeTxt=document.createElement("span"), eyeBtn=document.createElement("button"); eyeBtn.type="button"; eye.append(eyeTxt,eyeBtn);
+  eyeBtn.addEventListener("click",()=>{ fv.on=!fv.on; try{ localStorage.setItem(FKEY,fv.on?"1":"0"); }catch(e){} if(fv.on){ if(fresh()) startFollow(); } else stopFollow(); paintEye(); });
+  function paintEye(){ const show=fresh()&&!renderer.xr.isPresenting; eye.hidden=!show; if(!show) return;
+    const t=fv.active?"Vidíte to, čo vidí človek v okuliaroch":"Niekto je v okuliaroch", b=fv.active?"Rozhliadať sa sám":"Sledovať okuliare";
+    if(eyeTxt.textContent!==t) eyeTxt.textContent=t; if(eyeBtn.textContent!==b) eyeBtn.textContent=b; eye.classList.toggle("on",fv.active); }
+
   window.addEventListener("online",()=>{ if(code&&status!=="on") connect(); });
   document.addEventListener("visibilitychange",()=>{ if(!document.hidden&&code&&(status==="wait"||status==="off")) connect(); });
 
@@ -3853,6 +4101,9 @@ const LINK=(()=>{
 .linkpop .row{display:flex;gap:8px}.linkpop input{flex:1;min-width:0;font:600 20px var(--font-display);letter-spacing:.12em;text-align:center;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--fg)}
 .linkpop button{font:inherit;font-weight:600;font-size:13px;border:1px solid var(--line);background:var(--panel);color:var(--fg);padding:10px 12px;border-radius:8px;cursor:pointer}
 .linkpop button.go{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+.linkeye{position:absolute;top:60px;right:12px;display:flex;align-items:center;gap:10px;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:999px;padding:6px 6px 6px 14px;font-size:13px;font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.16);z-index:5;max-width:calc(100% - 24px)}
+.linkeye[hidden]{display:none}.linkeye.on{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+.linkeye button{font:inherit;font-size:12px;border:1px solid var(--line);background:var(--panel);color:var(--fg);padding:6px 10px;border-radius:999px;cursor:pointer;white-space:nowrap}
 .linkdot{width:9px;height:9px;border-radius:50%;background:#9aa7ab;display:inline-block}.linkdot.on{background:#1faa5f}.linkdot.wait{background:#e0a100}`;
   document.head.appendChild(css);
   const btn=document.createElement("button"); btn.type="button"; btn.innerHTML=`<span class="linkdot"></span><span>Prepojiť zariadenia</span>`; XR.bar.appendChild(btn);
@@ -3877,7 +4128,7 @@ const LINK=(()=>{
   // ----- start-up: a code in the address or remembered from last time links at once; the /vr address asks for one -----
   setTimeout(()=>{ const fromUrl=clean(qs.get("code")||location.hash); if(vrPage) showWelcome(false);
     if(fromUrl.length===6) link(fromUrl); else if(store.get().length===6) link(store.get()); else if(vrPage) toggle(true); },300);
-  return {link,unlink,snapshot,apply,get status(){ return status; },get code(){ return code; },get peers(){ return conns.length; }};
+  return {link,unlink,snapshot,apply,get status(){ return status; },get code(){ return code; },get peers(){ return conns.length; },get following(){ return fv.active; },get viewAge(){ return fv.at?Math.round(performance.now()-fv.at):-1; }};
 })();
 
 resize(); { const st=readState(); lastShape=JSON.stringify([st.L,st.W,st.H]); build(st); } setView("orbit");
