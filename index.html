@@ -1428,6 +1428,8 @@ function buildPark(){
   const tryPlace=(n,rMin,rMax,size,avoidPath)=>{ const out=[]; for(let i=0,k=0;i<n&&k<n*30;k++){ const a=rnd()*Math.PI*2, d=rMin+Math.sqrt(rnd())*(rMax-rMin), x=Math.cos(a)*d, z=Math.sin(a)*d;
       if(avoidPath&&Math.abs(d-9.9)<1.6) continue; if(!free(x,z,size)) continue; spots.push({x,z,r:size}); out.push({x,z}); i++; } return out; };
   const leafy=tryPlace(46,6.5,48,1.6,true), firs=tryPlace(16,12,50,1.2,true), bushes=tryPlace(60,4.2,30,0.6,true);
+  // what a person walking in the park bumps into (Rob, 24 Dec: walk out of the door, round to the path): trunks, low fir branches, bushes, benches
+  const block=P.userData.block=[]; leafy.forEach(t=>block.push({x:t.x,z:t.z,r:0.45})); firs.forEach(t=>block.push({x:t.x,z:t.z,r:0.9})); bushes.forEach(t=>block.push({x:t.x,z:t.z,r:0.55}));
   const m4=new THREE.Matrix4(), q=new THREE.Quaternion(), sc=new THREE.Vector3(), ps=new THREE.Vector3(), up=new THREE.Vector3(0,1,0);
   const inst=(geo,mat,list,fn,parent)=>{ const im=new THREE.InstancedMesh(geo,mat,list.length); list.forEach((it,i)=>{ const o=fn(it,i); q.setFromAxisAngle(up,o.rot||0); ps.set(o.x,o.y,o.z); sc.set(o.sx,o.sy,o.sz); m4.compose(ps,q,sc); im.setMatrixAt(i,m4); if(o.c) im.setColorAt(i,o.c); });
     im.instanceMatrix.needsUpdate=true; if(im.instanceColor) im.instanceColor.needsUpdate=true; im.castShadow=false; im.receiveShadow=false; (parent||P).add(im); return im; };
@@ -1461,7 +1463,8 @@ function buildPark(){
     for(let i=0;i<3;i++){ const sl=new THREE.Mesh(new THREE.BoxGeometry(1.6,0.035,0.11),wood); sl.position.set(0,0.45,-0.14+i*0.13); b.add(sl); }
     for(let i=0;i<2;i++){ const bk=new THREE.Mesh(new THREE.BoxGeometry(1.6,0.1,0.03),wood); bk.position.set(0,0.62+i*0.14,-0.22); bk.rotation.x=-0.15; b.add(bk); }
     [-0.7,0.7].forEach(x=>{ const lg=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.45,0.42),iron); lg.position.set(x,0.22,-0.03); b.add(lg); const bl=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.4,0.04),iron); bl.position.set(x,0.62,-0.24); b.add(bl); });
-    [[0.6,1],[2.7,0.55]].forEach(([a,k])=>{ const c=b.clone(); c.position.set(Math.cos(a)*(9.9+1.0*k),-0.05,Math.sin(a)*(9.9+1.0*k)); c.lookAt(0,-0.05,0); P.add(c); }); }
+    [[0.6,1],[2.7,0.55]].forEach(([a,k])=>{ const c=b.clone(); c.position.set(Math.cos(a)*(9.9+1.0*k),-0.05,Math.sin(a)*(9.9+1.0*k)); c.lookAt(0,-0.05,0); P.add(c);
+      const tx=-Math.sin(a), tz=Math.cos(a); [-0.5,0.5].forEach(o=>P.userData.block.push({x:c.position.x+tx*o,z:c.position.z+tz*o,r:0.42})); }); }
   // birds: small dark wings flapping in loose flocks overhead; the wing beat runs in the shader, flight paths are moved just before drawing
   { const g=new THREE.BufferGeometry(); g.setAttribute("position",new THREE.Float32BufferAttribute([0,0,0.06, -0.32,0.02,-0.05, 0,0,-0.08, 0,0,0.06, 0,0,-0.08, 0.32,0.02,-0.05],3)); g.computeVertexNormals();
     const mat=new THREE.MeshBasicMaterial({color:0x2a2a2e,side:THREE.DoubleSide,fog:false}), U={t:{value:0}};
@@ -2378,6 +2381,9 @@ function build(s){
           [0.22,lh/2,lh-0.22].forEach(y=>cyl(0.0075,0.09,10,0,y,0,"y"));
           const hw=new THREE.Mesh(joinGeos(mg),metal); hw.castShadow=true; leaf.add(hw); }
         leaf.position.set(hx,0,hz); leaf.rotation.y=Math.atan2(-dir[1],dir[0]); leaf.userData.door=true; doorParts.push(leaf); g.add(leaf);
+        // walking (on screen or in VR) the leaf stands wide open, square to the wall, so the whole opening is free to step through; seg = where it stands then, centred room coordinates
+        leaf.userData.rHalf=leaf.rotation.y; leaf.userData.rWide=Math.atan2(-w.n[1]*side,w.n[0]*side);
+        leaf.userData.seg=[hx-L/2,hz-W/2,hx-L/2+w.n[0]*side*lw,hz-W/2+w.n[1]*side*lw];
         { // the slit between the frame and the open leaf at the hinges let a thin blade of sunlight cut across the floor: an unseen strip closes it for the shadows only
           const n0=out?T:hn-0.03, n1=out?hn+0.03:0, s0=op.a+LN-0.02, s1=op.a+LN+0.035, bl=new THREE.Mesh(new THREE.BoxGeometry(s1-s0,lh,n1-n0),LOOK.unseen);
           bl.position.set(w.o[0]+w.d[0]*(s0+s1)/2+w.n[0]*(n0+n1)/2,lh/2,w.o[1]+w.d[1]*(s0+s1)/2+w.n[1]*(n0+n1)/2); bl.rotation.y=rot; bl.castShadow=true; bl.userData.noPick=true; bl.raycast=()=>{}; g.add(bl); }
@@ -2469,7 +2475,7 @@ const HINTS_SHORT={ // phones: one short line, the room needs the space
 const HINTS_LONG={
   top:`Pôdorys zhora. ${TAP} na predmet a vyberte iný model. Podržaním a ťahaním ho presuniete. Ťahaním po podlahe posúvate pohľad, priblížite prstami alebo kolieskom.`,
   orbit:`${TAP} na predmet a vyberte iný model. Podržaním a ťahaním presuniete predmet, dvere aj okno. Ťahaním otáčate miestnosť, priblížite prstami alebo kolieskom.`,
-  walk:TAP==="Ťuknite"?"Ťahaním sa rozhliadate, chodíte šípkami vpravo dole. Ťuknite na predmet a vyberte iný model.":"Ťahaním sa rozhliadate, chodíte šípkami, klávesmi W A S D alebo tlačidlami vpravo dole. Kliknite na predmet a vyberte iný model."
+  walk:TAP==="Ťuknite"?"Ťahaním sa rozhliadate, chodíte šípkami vpravo dole. Dverami môžete vyjsť von do parku. Ťuknite na predmet a vyberte iný model.":"Ťahaním sa rozhliadate, chodíte šípkami, klávesmi W A S D alebo tlačidlami vpravo dole. Dverami môžete vyjsť von do parku, až po chodník okolo trávnika. Kliknite na predmet a vyberte iný model."
 };
 const hints={ get top(){ return (PHONE.matches&&TAP==="Ťuknite"?HINTS_SHORT:HINTS_LONG).top; }, get orbit(){ return (PHONE.matches&&TAP==="Ťuknite"?HINTS_SHORT:HINTS_LONG).orbit; }, get walk(){ return (PHONE.matches&&TAP==="Ťuknite"?HINTS_SHORT:HINTS_LONG).walk; } };
 function aspect(){ return Math.max(0.3,viewer.clientWidth/Math.max(1,viewer.clientHeight)); }
@@ -2680,15 +2686,42 @@ function fadeWalls(){
   if(sig!==fadeSig){ fadeSig=sig; return true; } return false;
 }
 
+// ---- where a person can stand when walking (Rob, 24 Dec): inside the room, through the door opening, and outside on the lawn as far as the
+// outer edge of the gravel path round it; not through walls, tree trunks, bushes or the benches. Centred coordinates, the room's middle is 0,0.
+const PATH_EDGE=10.6; // outer radius of the path ring in buildPark()
+function inRoom(x,z){ return Math.abs(x)<=dims.L/2&&Math.abs(z)<=dims.W/2; }
+function canStand(x,z){
+  const hx=dims.L/2, hz=dims.W/2, m=0.25, s=lastState, lf=doorParts[0];
+  if(lf&&lf.userData.seg&&lf.rotation.y===lf.userData.rWide){ const [ax,az,bx,bz]=lf.userData.seg, dx=bx-ax, dz=bz-az, t=clamp(((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz),0,1); // the open leaf
+    if((x-ax-dx*t)**2+(z-az-dz*t)**2<0.12*0.12) return false; }
+  if(Math.abs(x)<=hx-m&&Math.abs(z)<=hz-m) return true; // in the room
+  if(s){ const w=wallDefs(dims.L,dims.W)[s.door.wall], px=x+hx, pz=z+hz, along=(px-w.o[0])*w.d[0]+(pz-w.o[1])*w.d[1], out=(px-w.o[0])*w.n[0]+(pz-w.o[1])*w.n[1];
+    if(along>=s.door.offset/100+0.17&&along<=(s.door.offset+s.door.width)/100-0.17&&out>=-m-0.01&&out<=T+m+0.01) return true; } // through the door opening
+  if(Math.abs(x)<hx+T+m&&Math.abs(z)<hz+T+m) return false; // the walls
+  if(x*x+z*z>(PATH_EDGE-0.25)**2) return false; // the edge of the path is as far as one goes
+  const B=PARK&&PARK.userData.block; if(B) for(const b of B) if((x-b.x)**2+(z-b.z)**2<b.r*b.r) return false;
+  return true;
+}
+// a step from (x,z) by (dx,dz): taken whole if possible, else slid along whatever is in the way; returns the new spot
+function walkStep(x,z,dx,dz){
+  if(!canStand(x,z)) return {x:x+dx,z:z+dz}; // started somewhere odd (e.g. room just resized): let them walk free of it
+  if(canStand(x+dx,z+dz)) return {x:x+dx,z:z+dz};
+  if(dx&&canStand(x+dx,z)) return {x:x+dx,z};
+  if(dz&&canStand(x,z+dz)) return {x,z:z+dz};
+  return {x,z};
+}
+function doorWide(){ const lf=doorParts[0]; if(!lf||lf.userData.rWide===undefined) return; const r=(view==="walk"||renderer.xr.isPresenting)?lf.userData.rWide:lf.userData.rHalf;
+  if(lf.rotation.y!==r){ lf.rotation.y=r; reshadow=true; invalidate(); } }
+
 const clock=new THREE.Clock();
 function tick(){
+  doorWide();
   if(renderer.xr.isPresenting){ requestAnimationFrame(tick); return; } // AR / VR draws its own frames (see xr.src.js)
   const dt=Math.min(clock.getDelta(),0.05);
   if(view==="walk"){
     const sp=1.3*dt, fx=Math.sin(yawPitch.yaw), fz=Math.cos(yawPitch.yaw);
-    walkPos.x+=(fx*(move.f-move.b)-fz*(move.r-move.l))*sp;
-    walkPos.z+=(fz*(move.f-move.b)+fx*(move.r-move.l))*sp;
-    const m=0.25; walkPos.x=clamp(walkPos.x,-dims.L/2+m,dims.L/2-m); walkPos.z=clamp(walkPos.z,-dims.W/2+m,dims.W/2-m);
+    const k=inRoom(walkPos.x,walkPos.z)?1:1.8; // a quicker pace out in the park: the path round is about 60 m
+    const st=walkStep(walkPos.x,walkPos.z,(fx*(move.f-move.b)-fz*(move.r-move.l))*sp*k,(fz*(move.f-move.b)+fx*(move.r-move.l))*sp*k); walkPos.x=st.x; walkPos.z=st.z;
     applyLook();
   } else { orbit.update();
     // near clip follows the zoom: with a fixed 5 cm the depth buffer runs out of precision far away (view from above, zoomed out),
@@ -3558,7 +3591,7 @@ const XR=(()=>{
         S.walkV.x+=((v1.x*ex-v2.x*ey)*WALK-S.walkV.x)*a; S.walkV.z+=((v1.z*ex-v2.z*ey)*WALK-S.walkV.z)*a;
         if(!sx&&!sy&&S.walkV.lengthSq()<1e-4) S.walkV.set(0,0,0);
         else { v1.set(S.walkV.x*dt,0,S.walkV.z*dt).applyAxisAngle(UP,rig.rotation.y);
-          const h=S.headW, k=0.2, nx=clamp(h.x+v1.x,-dims.L/2+k,dims.L/2-k), nz=clamp(h.z+v1.z,-dims.W/2+k,dims.W/2-k); rig.position.x+=nx-h.x; rig.position.z+=nz-h.z; h.x=nx; h.z=nz; } }
+          const h=S.headW, kk=inRoom(h.x,h.z)?1:1.8, st=walkStep(h.x,h.z,v1.x*kk,v1.z*kk); rig.position.x+=st.x-h.x; rig.position.z+=st.z-h.z; h.x=st.x; h.z=st.z; } } // out of the door and round the park, as on screen
       if(!left){ // right stick: smooth turning left/right and looking up/down; a light push turns slowly, a full push about 90 degrees a second
         const ease=v=>Math.sign(v)*Math.pow((Math.abs(v)-0.18)/0.82,1.6);
         const turnOn=Math.abs(x)>=Math.abs(y)*0.7, tiltOn=Math.abs(y)>Math.abs(x)*2; // a mostly sideways push only turns, a mostly up/down push only tilts: turning must not tip the view by accident
@@ -3584,6 +3617,7 @@ const XR=(()=>{
     const dt=Math.min(0.05,(time-(S.t||time))/1000); S.t=time;
     const ref=renderer.xr.getReferenceSpace(), pose=ref&&xf.getViewerPose(ref);
     if(room!==S.room) applyVis(); // the planner rebuilt the room (a model finished loading)
+    if(S.mode==="vr") doorWide(); // door leaf wide open for walking out
     if(pose){ const p=pose.transform.position, o=pose.transform.orientation;
       S.head=true; S.headM.compose(v1.set(p.x,p.y,p.z),q1.set(o.x,o.y,o.z,o.w),v2.set(1,1,1)); S.headL.set(p.x,p.y,p.z);
       if(S.needStart){ S.needStart=false; // VR: stand just inside the door, looking into the room
