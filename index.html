@@ -2293,10 +2293,10 @@ function build(s){
 
   // floor
   const floor=new THREE.Mesh(new THREE.PlaneGeometry(L,W),tileMaterial(s.floorTile,L,W));
-  floor.rotation.x=-Math.PI/2; floor.position.set(L/2,0,W/2); floor.receiveShadow=true; room.add(floor);
+  floor.rotation.x=-Math.PI/2; floor.position.set(L/2,0,W/2); floor.material.polygonOffset=true; floor.material.polygonOffsetFactor=-1; floor.material.polygonOffsetUnits=-1; floor.receiveShadow=true; room.add(floor);
   // outer slab so the room doesn't float
   const slab=new THREE.Mesh(new THREE.BoxGeometry(L+2*T+0.02,0.04,W+2*T+0.02),new THREE.MeshStandardMaterial({color:0x8d979b,roughness:0.9}));
-  slab.position.set(L/2,-0.021,W/2); room.add(slab);
+  slab.position.set(L/2,-0.026,W/2); // top 6 mm under the floor, so the two never fight for the same pixels room.add(slab);
   // ceiling (walk mode only)
   ceiling=new THREE.Mesh(new THREE.PlaneGeometry(L,W),new THREE.MeshStandardMaterial({color:0xfafafa,roughness:0.9,side:THREE.DoubleSide}));
   ceiling.rotation.x=Math.PI/2; ceiling.position.set(L/2,H,W/2); ceiling.visible=false; // Rob, 23 Dec: no ceiling, the sky is overhead (not added to the room, also not in VR)
@@ -2690,7 +2690,10 @@ function tick(){
     walkPos.z+=(fz*(move.f-move.b)+fx*(move.r-move.l))*sp;
     const m=0.25; walkPos.x=clamp(walkPos.x,-dims.L/2+m,dims.L/2-m); walkPos.z=clamp(walkPos.z,-dims.W/2+m,dims.W/2-m);
     applyLook();
-  } else orbit.update();
+  } else { orbit.update();
+    // near clip follows the zoom: with a fixed 5 cm the depth buffer runs out of precision far away (view from above, zoomed out),
+    // and the floor flickered against the slab under it, half grey at some distances (Rob, 24 Dec, on a Mac)
+    const nr=THREE.MathUtils.clamp(camera.position.distanceTo(orbit.target)*0.025,0.05,1.5); if(Math.abs(camera.near-nr)>nr*0.05){ camera.near=nr; camera.updateProjectionMatrix(); } }
   if(fadeWalls()) reshadow=true; if(swapper){ updateSwapper(dt); invalidate(); }
   if(redraw>0||!camera.matrixWorld.equals(lastCam)||!camera.projectionMatrix.equals(lastProj)){
     if(reshadow){ renderer.shadowMap.needsUpdate=true; reshadow=false; }
