@@ -153,6 +153,18 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 .pad .fw{grid-column:2;grid-row:1}.pad .lf{grid-column:1;grid-row:2}.pad .bk{grid-column:2;grid-row:2}.pad .rt{grid-column:3;grid-row:2}
 .loading{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted)}
 .hint{transition:opacity .4s}
+/* empty room: a clear card with big buttons that put the first products in the room */
+.starter{position:absolute;left:50%;bottom:58px;transform:translateX(-50%);width:min(560px,calc(100% - 24px));background:var(--overlay);border:1px solid var(--line);border-radius:14px;padding:14px 16px 12px;box-shadow:0 6px 24px rgba(0,0,0,.16);text-align:center;z-index:3}
+.starter[hidden]{display:none}
+.starter h3{margin:0 0 4px;font-size:16px}
+.starter p{margin:0 0 10px;font-size:12.5px;color:var(--muted)}
+.starter .sbtns{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.starter .sbtns button{font:inherit;font-size:14px;font-weight:600;border:1px solid var(--accent);background:var(--accent);color:var(--accent-fg);border-radius:9px;padding:9px 14px;cursor:pointer}
+.starter .sbtns button:hover{filter:brightness(1.08)}
+.starter .salt{margin-top:9px;font-size:12.5px}
+.starter .salt button{font:inherit;font-size:12.5px;background:none;border:0;color:var(--accent);text-decoration:underline;cursor:pointer;padding:2px 4px}
+.starter:not([hidden]) ~ .hint{display:none}
+@media (max-width:760px){ .starter{bottom:8px;padding:10px 10px 8px} .starter h3{font-size:14.5px} .starter p{display:none} .starter .sbtns{gap:6px} .starter .sbtns button{font-size:13px;padding:8px 11px} }
 .hint.rest{opacity:0;pointer-events:none}
 .undotoast:not([hidden]) ~ .hint{display:none} /* the Undo bar sits where the tip is: while it shows, the tip waits */
 /* phones: the buttons over the 3D room in two tidy rows (views + undo, then linking / AR + photos), the tip small and out of the way */
@@ -390,6 +402,12 @@ header .restart{margin-top:8px}
     </div>
     <div class="undotoast" id="undoToast" hidden role="status" aria-live="polite"><span id="undoToastMsg"></span><button type="button" id="undoToastBtn">Späť</button><button type="button" class="x" id="undoToastX" aria-label="Zavrieť">×</button></div>
     <div class="photos"><button type="button" class="photo" id="photoBtn">Uložiť fotku</button><button type="button" class="photo hd" id="hdBtn" title="Päť obrázkov vo vysokom rozlíšení z rôznych uhlov v jednom súbore zip">HD fotky</button></div>
+    <div class="starter" id="starter" hidden role="group" aria-label="Pridať prvé zariadenie">
+      <h3>Miestnosť je pripravená. Čo do nej pridáme?</h3>
+      <p>Ťuknite na tlačidlo a zariadenie sa hneď objaví v miestnosti. Potom ho môžete posúvať, meniť alebo pridať ďalšie v zozname vľavo.</p>
+      <div class="sbtns"><button type="button" data-add="vanity">+ Umývadlo</button><button type="button" data-add="tub">+ Vaňa</button><button type="button" data-add="shower">+ Sprchovací kút</button><button type="button" data-add="wc">+ WC</button><button type="button" data-add="cabinet">+ Skrinka</button><button type="button" data-add="radiator">+ Radiátor</button></div>
+      <div class="salt">alebo <button type="button" id="starterAll">vložiť celú vzorovú kúpeľňu</button></div>
+    </div>
     <div class="hint" id="hint"></div>
     <div class="sizetags" id="sizeTags" aria-label="Rozmery"></div>
     <div class="swapbar" id="swapbar" hidden role="group" aria-label="Iné modely"><button type="button" id="swapPrev" aria-label="Predchádzajúci model">▲</button><div class="nm" id="swapName" aria-live="polite"></div><button type="button" id="swapNext" aria-label="Ďalší model">▼</button><button type="button" id="swapSmaller" aria-label="Menší rozmer" title="Menší rozmer" hidden>◀</button><button type="button" id="swapBigger" aria-label="Väčší rozmer" title="Väčší rozmer" hidden>▶</button><button type="button" class="done" id="swapDone">Hotovo</button></div>
@@ -713,6 +731,7 @@ applyPreset(PRESETS.modern);
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 function num(id, fallback){ const v=parseFloat($(id).value); return isFinite(v)?v:fallback; }
 
+function tileOr(k){ const sel=$(k+"Tile"); if(!TILES[k][sel.value]&&sel.options.length) sel.value=sel.options[0].value; return TILES[k][sel.value]; } // an older save can name a tile that is no longer offered
 function readState(){
   const notes=[];
   const L=clamp(num("L",250),100,600), W=clamp(num("W",200),100,600), H=clamp(num("H",260),200,350);
@@ -734,9 +753,11 @@ function readState(){
   const picks={}, multi={};
   items.forEach(k=>{ const it=ITEMS.find(i=>i.key===k);
     if(it.multi){ multi[k]=[...document.querySelectorAll(`input[data-cat="${k}"]:checked`)].map(x=>byId(x.value)); if(!multi[k].length) multi[k]=[PRODUCTS.find(p=>p.cat===k)]; picks[k]=multi[k][0]; }
-    else picks[k]=byId($("prod-"+k).value); });
+    else { const sel=$("prod-"+k); picks[k]=byId(sel.value);
+      if(!picks[k]){ picks[k]=PRODUCTS.find(p=>p.cat===k&&[...sel.options].some(o=>o.value===p.id))||PRODUCTS.find(p=>p.cat===k); if(picks[k]) sel.value=picks[k].id; } } }); // a bathroom saved by an older version can name a product that is no longer in this list: use the first one instead of failing
+  items.splice(0,items.length,...items.filter(k=>picks[k]));
   Object.values(tilePickers).forEach(f=>f());
-  return {L,W,H,door,win,notes,items,picks,multi,wallTile:TILES.wall[$("wallTile").value],floorTile:TILES.floor[$("floorTile").value]};
+  return {L,W,H,door,win,notes,items,picks,multi,wallTile:tileOr("wall"),floorTile:tileOr("floor")};
 }
 
 function updateStats(s){
@@ -2732,7 +2753,7 @@ $("undoToastBtn").addEventListener("click",undo); $("undoToastX").addEventListen
 window.addEventListener("pagehide",commitStep); document.addEventListener("visibilitychange",()=>{ if(document.hidden) commitStep(); }); // a change made just before closing is kept too
 // an empty room says where to start, in the tip over the room (the panel is on the left on computers, below the room on phones)
 const EMPTY_HINT=()=>PHONE.matches?"Miestnosť je prázdna. Nižšie v zozname zaškrtnite, čo do nej chcete: umývadlo, vaňu, WC…":"Miestnosť je prázdna. Vľavo zaškrtnite, čo do nej chcete: umývadlo, vaňu, WC…";
-function emptyHint(st){ const h=$("hint"); if(swapper||carry) return; if(!st.items.length&&view!=="walk"){ if(h.textContent!==EMPTY_HINT()) h.textContent=EMPTY_HINT(); } else if(h.textContent.startsWith("Miestnosť je prázdna")) h.textContent=hints[view]; }
+function emptyHint(st){ const h=$("hint"); const sc=$("starter"); if(sc) sc.hidden=!!(st.items.length||view==="walk"||swapper||carry); if(swapper||carry) return; if(!st.items.length&&view!=="walk"){ if(h.textContent!==EMPTY_HINT()) h.textContent=EMPTY_HINT(); } else if(h.textContent.startsWith("Miestnosť je prázdna")) h.textContent=hints[view]; }
 function rebuild(){
   const st=readState(), shape=JSON.stringify([st.L,st.W,st.H]);
   build(st); noteStep();
@@ -3007,6 +3028,16 @@ Object.entries({small:"Malá 200 × 170",typical:"Panelák 250 × 200",vintage:"
   b.addEventListener("click",()=>{ startStep("Načítaná vzorová kúpeľňa."); MANUAL={}; applyPreset(PRESETS[k]); rebuild(); showWelcome(false); }); $("wPresets").appendChild(b); });
 $("wScratch").addEventListener("click",()=>{ startStep("Začiatok odznova s prázdnou miestnosťou."); MANUAL={}; applyPreset(PRESETS.empty); rebuild(); showWelcome(false); });
 $("restart").addEventListener("click",()=>showWelcome(true));
+// empty room card: each button puts that product (with its tap or shower set) in the room, as ticking it in the list would
+const STARTER_WITH={vanity:["basintap","mirror"],tub:["bathtap"],shower:["showerset"],wc:["paper"]};
+$("starter").querySelectorAll("button[data-add]").forEach(b=>b.addEventListener("click",()=>{
+  const k=b.dataset.add, ks=[k].concat(STARTER_WITH[k]||[]), pk=Object.assign({},PRESETS.modern.picks,PRESETS.typical.picks);
+  ks.forEach(key=>{ const c=$("item-"+key); if(!c) return; c.checked=true;
+    const it=ITEMS.find(x=>x.key===key);
+    if(it&&it.multi){ if(!document.querySelector(`input[data-cat="${key}"]:checked`)){ const x=document.querySelector(`input[data-cat="${key}"]`); if(x) x.checked=true; } }
+    else { const sel=$("prod-"+key); if(sel&&pk[key]&&[...sel.options].some(o=>o.value===pk[key])) sel.value=pk[key]; } });
+  rebuild(); }));
+$("starterAll").addEventListener("click",()=>{ startStep("Načítaná vzorová kúpeľňa."); const d=readState(); applyPreset(Object.assign({},PRESETS.typical,{L:d.L,W:d.W,H:d.H,door:d.door,win:d.win,wallTile:$("wallTile").value,floorTile:$("floorTile").value})); rebuild(); });
 $("wContinue").addEventListener("click",()=>showWelcome(false));
 const kb=n=>n>1048576?(n/1048576).toFixed(1)+" MB":Math.max(1,Math.round(n/1024))+" kB";
 function kindOf(f){ if(/^image\/(jpeg|png|webp|gif)$/.test(f.type)) return "image"; if(f.type==="application/pdf"||/\.pdf$/i.test(f.name)) return "pdf"; if(/^text\//.test(f.type)||/\.(txt|md|csv)$/i.test(f.name)) return "text"; if(/^image\//.test(f.type)) return "image-other"; return "other"; }
@@ -3784,9 +3815,11 @@ const LINK=(()=>{
 
 resize(); { const st=readState(); lastShape=JSON.stringify([st.L,st.W,st.H]); build(st); } setView("orbit");
 { const sv=savedPlan(); // the bathroom from last time on this device comes back, with its steps; otherwise the opening room is step one
-  if(sv){ UNDO.push(...sv.undo); REDO.push(...(sv.redo||[])); planLoad(sv.cur);
-    if($("wContinue")){ $("wContinue").hidden=false; $("wContinueNote").hidden=false; $("wContinueNote").textContent="Uložené v tomto zariadení "+new Date(sv.t).toLocaleString("sk-SK", {day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})+". Vždy sa môžete vrátiť tlačidlom Späť."; } }
-  else commitStep(); undoButtons(); }
+  let restored=false;
+  if(sv){ try{ UNDO.push(...sv.undo); REDO.push(...(sv.redo||[])); planLoad(sv.cur);
+    if($("wContinue")){ $("wContinue").hidden=false; $("wContinueNote").hidden=false; $("wContinueNote").textContent="Uložené v tomto zariadení "+new Date(sv.t).toLocaleString("sk-SK", {day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})+". Vždy sa môžete vrátiť tlačidlom Späť."; } restored=true; }
+    catch(e){ console.warn("Uložená kúpeľňa sa nedala načítať:",e); UNDO.length=0; REDO.length=0; MANUAL={}; applyPreset(PRESETS.empty); rebuild(); } } // never let an old save stop the 3D view from drawing
+  if(!restored) commitStep(); undoButtons(); }
 tick();
 })();
 </script>
