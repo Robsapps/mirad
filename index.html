@@ -299,7 +299,7 @@ header .restart{margin-top:8px}
         <button class="chip" type="button" data-preset="small">Malá 200 × 170</button>
         <button class="chip" type="button" data-preset="typical">Panelák 250 × 200</button>
         <button class="chip" type="button" data-preset="vintage">Vintage 300 × 240</button>
-        <button class="chip" type="button" data-preset="modern">Moderná 340 × 260</button>
+        <button class="chip" type="button" data-preset="modern" id="chipModern">Moderná 340 × 260</button>
         <button class="chip" type="button" data-preset="empty">Prázdna miestnosť</button>
       </div>
     </fieldset>
@@ -439,10 +439,15 @@ const WALLS = { north:"Horná", east:"Pravá", south:"Dolná", west:"Ľavá" }; 
 const PRESETS = {
   small:   {L:200,W:170,H:250, door:{wall:"west",offset:5,width:70}, win:null, picks:{underbasin:"jika-mio-61-drawers",showerset:"set-070-38062-chrome",basintap:"ferro-ciriculus-gun",shower:"roth-box-simple-90",vanity:"laufen-pro-a-bowl-black",mirror:"laufen-frame-mirror-55",wc:"laufen-pro-new-pack"}, wallTile:"white60x120", floorTile:"concrete60"},
   typical: {L:250,W:200,H:260, door:{wall:"south",offset:20,width:80}, win:{wall:"north",offset:85,width:80,height:90,sill:120}, picks:{paper:"laufen-tnc-paper",tubscreen:"roth-tv1-75",bathtap:"ferro-themis-bath",basintap:"ferro-ciriculus-gun",tub:"jika-lyra-170",vanity:"laufen-palomba-column",mirror:"laufen-frame-mirror-55",wc:"laufen-pro-new-pack",radiator:"nova-white-60x160"}, wallTile:"white60x120", floorTile:"concrete60"},
-  modern:  {L:340,W:260,H:270, door:{wall:"south",offset:30,width:90}, win:{wall:"north",offset:20,width:150,height:130,sill:95}, picks:{paper:"laufen-tnc-paper",brush:"laufen-tnc-brush",soap:"laufen-tnc-soap",bathtap:"ferro-ciriculus-gun-bath",basintap:"laufen-kartell-wall-black",showerset:"ferro-nostris-shower-black",tub:"laufen-sonar-160",shower:"roth-ci-twf-100",vanity:"laufen-alessi-one-120",mirror:"laufen-base-mirror-60",wc:"laufen-pro-new-pack",radiator:"nova-chrome-45x160",cabinet:"jika-cube-tall",underbasin:"jika-cubito-64-oak"}, wallTile:"travertine60x120", floorTile:"anthracite120x60"}
+  modernClassic: {L:340,W:260,H:270, door:{wall:"south",offset:30,width:90}, win:{wall:"north",offset:20,width:150,height:130,sill:95}, picks:{paper:"laufen-tnc-paper",brush:"laufen-tnc-brush",soap:"laufen-tnc-soap",bathtap:"ferro-ciriculus-gun-bath",basintap:"laufen-kartell-wall-black",showerset:"ferro-nostris-shower-black",tub:"laufen-sonar-160",shower:"roth-ci-twf-100",vanity:"laufen-alessi-one-120",mirror:"laufen-base-mirror-60",wc:"laufen-pro-new-pack",radiator:"nova-chrome-45x160",cabinet:"jika-cube-tall",underbasin:"jika-cubito-64-oak"}, wallTile:"travertine60x120", floorTile:"anthracite120x60"}
 };
+// Moderná = Rob's own bathroom (24 Dec 2026): products, where each one stands, tiles, room and the view, exactly as he saved it.
+// The earlier Moderná (picks only, arranged automatically) stays as PRESETS.modernClassic; delete "design" below to go back to it.
+const MODERN_DESIGN=null; /*MODERN_DESIGN*/
+PRESETS.modern=Object.assign({},PRESETS.modernClassic,{design:MODERN_DESIGN});
+if(MODERN_DESIGN&&MODERN_DESIGN.plan&&MODERN_DESIGN.plan.v){ const v=MODERN_DESIGN.plan.v; ["L","W","H"].forEach(k=>{ if(isFinite(+v[k])) PRESETS.modern[k]=+v[k]; }); }
 PRESETS.vintage={L:300,W:240,H:270, door:{wall:"south",offset:25,width:80}, win:{wall:"north",offset:40,width:110,height:120,sill:100},
-  picks:Object.assign({},PRESETS.modern.picks,{tub:"laufen-sonar-160",bathtap:"ferro-themis-bath",radiator:"nova-white-60x160",mirror:"laufen-frame-mirror-55",vanity:"jika-cube-120-vanity",shower:null,showerset:null}),
+  picks:Object.assign({},PRESETS.modernClassic.picks,{tub:"laufen-sonar-160",bathtap:"ferro-themis-bath",radiator:"nova-white-60x160",mirror:"laufen-frame-mirror-55",vanity:"jika-cube-120-vanity",shower:null,showerset:null}),
   wallTile:"metro7x15", floorTile:"encaustic20"};
 PRESETS.empty=Object.assign({},PRESETS.typical,{picks:{}});
 // tile sizes in cm: w runs along the wall (or room length), h runs up the wall (or room width)
@@ -2669,8 +2674,8 @@ document.querySelectorAll(".pad button").forEach(b=>{
 
 let fadeSig="";
 const fadedWalls=new Set();
-function fadeWalls(){
-  const p=camera.position, {L,W}=dims; let sig=""; fadedWalls.clear();
+function fadeWalls(at){
+  const p=at||camera.position, {L,W}=dims; let sig=""; fadedWalls.clear();
   Object.values(wallGroups).forEach(g=>{
     const n=g.userData.n;
     let outside=false;
@@ -2772,6 +2777,17 @@ function planLoad(js){ const o=JSON.parse(js); undoBusy=true; clearTimeout(undoT
   undoBusy=false; undoButtons(); savePlan(); invalidate(); }
 function savePlan(){ if(!UNDO.length) return; try{ localStorage.setItem(SAVE_KEY,JSON.stringify({t:Date.now(),cur:UNDO[UNDO.length-1],undo:UNDO.slice(-11),redo:REDO.slice(-10)})); }catch(e){} }
 function savedPlan(){ try{ const o=JSON.parse(localStorage.getItem(SAVE_KEY)||"null"); if(o&&o.cur&&Array.isArray(o.undo)&&o.undo.length) return o; }catch(e){} return null; }
+// A whole saved design (panel, where each item stands, door swing, and optionally the camera) as one object: used by a preset that is a real bathroom
+// (Moderná) and by the hidden ?navrh page that lets the shop copy the bathroom on its screen and send it to us.
+function designNow(){ const o=JSON.parse(planSnap()); for(const k in o.v) if(o.v[k]===false) delete o.v[k]; delete o.n; // unticked boxes are left out: loading starts from an empty room
+  const r=a=>a.toArray().map(x=>Math.round(x*1000)/1000);
+  return {mirad:1, plan:o, cam:{view, p:r(camera.position), q:r(camera.quaternion), t:r(orbit.target)}}; }
+function loadDesign(d){ MANUAL={}; applyPreset(PRESETS.empty); planLoad(JSON.stringify(d.plan)); // planLoad keeps undo quiet; the step is noted just below
+  const c=d.cam; if(c&&c.p){ try{ if(c.view&&c.view!==view) setView(c.view); camera.position.fromArray(c.p); if(c.q) camera.quaternion.fromArray(c.q); if(c.t) orbit.target.fromArray(c.t); if(view!=="walk") orbit.update(); invalidate(); }catch(e){} }
+  commitStep(); }
+function openPreset(k){ const P=PRESETS[k]; MANUAL={};
+  if(P.design){ try{ loadDesign(P.design); return; }catch(e){ console.warn("Vzorová kúpeľňa sa nedala načítať:",e); MANUAL={}; } }
+  applyPreset(P); rebuild(); }
 function bigStep(msg){ undoMsg=msg; }
 let undoQuiet=false;
 function startStep(msg){ if(UNDO.length>1) bigStep(msg); else undoQuiet=true; } // start screen: the Undo bar only when there is earlier work to go back to, not on a first visit // the next noted step shows this message with an Undo button
@@ -3067,9 +3083,10 @@ if(!inClaude&&PLAN_PROXY) sampleFn={
     if(!res.ok) throw {code:j.error==="rate_limited"?"rate_limited":"proxy"};
     const t=String(j.text||""), m=t.match(/\{[\s\S]*\}/); try{ return JSON.parse(m?m[0]:t); }catch(e){ throw {code:"invalid_json"}; } } };
 const showWelcome=v=>{ $("welcome").hidden=!v; };
-Object.entries({small:"Malá 200 × 170",typical:"Panelák 250 × 200",vintage:"Vintage 300 × 240",modern:"Moderná 340 × 260"}).forEach(([k,t])=>{
+Object.entries({small:"Malá 200 × 170",typical:"Panelák 250 × 200",vintage:"Vintage 300 × 240",modern:"Moderná "+PRESETS.modern.L+" × "+PRESETS.modern.W}).forEach(([k,t])=>{
   const b=document.createElement("button"); b.type="button"; b.className="chip"; b.textContent=t;
-  b.addEventListener("click",()=>{ startStep("Načítaná vzorová kúpeľňa."); MANUAL={}; applyPreset(PRESETS[k]); rebuild(); showWelcome(false); }); $("wPresets").appendChild(b); });
+  b.addEventListener("click",()=>{ startStep("Načítaná vzorová kúpeľňa."); openPreset(k); showWelcome(false); }); $("wPresets").appendChild(b); });
+$("chipModern").textContent="Moderná "+PRESETS.modern.L+" × "+PRESETS.modern.W;
 $("wScratch").addEventListener("click",()=>{ startStep("Začiatok odznova s prázdnou miestnosťou."); MANUAL={}; applyPreset(PRESETS.empty); rebuild(); showWelcome(false); });
 $("restart").addEventListener("click",()=>showWelcome(true));
 // empty room card: each button puts that product (with its tap or shower set) in the room, as ticking it in the list would
@@ -3262,7 +3279,7 @@ document.querySelectorAll("[data-win]").forEach(b=>b.addEventListener("click",()
   if(want&&$("winWall").value==="none"){ $("winWall").value=lastWinWall; if(+$("winWidth").value<30) $("winWidth").value=60; }
   if(!want) $("winWall").value="none"; syncWin(); rebuild(); }));
 $("winWall").addEventListener("change",syncWin);
-document.querySelectorAll("[data-preset]").forEach(b=>b.addEventListener("click",()=>{ bigStep(b.dataset.preset==="empty"?"Miestnosť bola vyprázdnená.":"Načítaná vzorová kúpeľňa."); MANUAL={}; applyPreset(PRESETS[b.dataset.preset]); rebuild(); }));
+document.querySelectorAll("[data-preset]").forEach(b=>b.addEventListener("click",()=>{ bigStep(b.dataset.preset==="empty"?"Miestnosť bola vyprázdnená.":"Načítaná vzorová kúpeľňa."); openPreset(b.dataset.preset); }));
 $("resetLayout").addEventListener("click",()=>{ bigStep("Všetko bolo znova rozmiestnené."); MANUAL={}; rebuild(); });
 
 // ---------- AR and VR ----------
@@ -3512,8 +3529,8 @@ const XR=(()=>{
   function legend(i){ // what the buttons of this hand do right now
     if(S.car){ const sz=!!S.car.c.sizes[S.car.at]; return [["spúšť",S.car.hotDel?"odstrániť z kúpeľne":"vybrať"],["páčka",sz?"listovať · hore / dole rozmer":"listovať"],[i?"B":"Y","zavrieť"]]; }
     if(carry) return [["spúšť","pustiť = položiť"],["","posúvajte ho po stene"]];
-    return i?[["B","zmeniť predmet, obklad, dlažbu"],["spúšť","podržať = presunúť"],["páčka","otáčať · hore / dole pozrieť"],["A","späť k dverám"],["grip","krok dopredu"]]
-            :[["X","pridať predmet"],["Y","zmeniť predmet, obklad, dlažbu"],["páčka","chodiť"],["grip","krok späť"]]; }
+    return i?[["A","na predmete: zoznam modelov · inak k dverám"],["B","zoznam modelov, obkladov, dlažieb"],["spúšť","podržať = presunúť"],["páčka","otáčať · hore / dole pozrieť"],["grip","krok dopredu"]]
+            :[["X","pridať predmet"],["Y","na predmete: ďalší model · na stene: obklady"],["páčka","chodiť"],["grip","krok späť"]]; }
   function handNote(lines,hold){ const h=hands[S.lastHand===0?0:1]; h.note=lines; h.noteUntil=performance.now()+Math.min(hold||2500,4000); h.sig=""; }
   function handsFrame(seen){ const now=performance.now(), m=S.headM.elements; v2.set(-m[8],-m[9],-m[10]);
     hands.forEach((h,i)=>{ if(!seen[i]||S.mode!=="vr"){ h.m.visible=false; return; }
@@ -3608,8 +3625,10 @@ const XR=(()=>{
     const i=left?0:1, rpt=(name,on)=>{ if(!on){ st[name+"T"]=0; return false; } const t=performance.now(); if(!st[name+"T"]){ st[name+"T"]=t+550; return true; } if(t>st[name+"T"]){ st[name+"T"]=t+280; return true; } return false; }; // hold the button to keep stepping
     if(S.mode==="vr"&&!carry){ S.lastHand=bb||a?i:S.lastHand;
       if(a&&left){ st.aT=0; const c=addCtx(); if(c.list.length) openWheel(c,i); else say(["Všetko je už v kúpeľni"],2500); return; } // X: add an item that is not in the room yet
+      if(S.hover[i]&&left){ if(rpt("b",b(5))) otherModel(i,1); return; } // Y on an item: straight to the next model (Rob, 24 Dec: A and Y swapped)
+      if(S.hover[i]&&a){ st.aT=0; openCar(S.hover[i],i); return; } // A on an item: the list of its models
       if(bb){ st.aT=0; if(S.hover[i]) openCar(S.hover[i],i); else { const sf=surfAt(i); if(sf) openWheel(tileCtx(sf),i); } return; } } // B / Y: change what you point at: an item's model (Rob, 23 Dec), or the wall or floor tiles
-    if(S.hover[i]&&!carry&&S.placed){ if(rpt("a",b(4))) otherModel(i,1); if(S.mode!=="vr"&&rpt("b",b(5))) otherModel(i,-1); return; } // A on an item steps to the next model
+    if(S.mode!=="vr"&&S.hover[i]&&!carry&&S.placed){ if(rpt("a",b(4))) otherModel(i,1); if(S.mode!=="vr"&&rpt("b",b(5))) otherModel(i,-1); return; } // A on an item steps to the next model
     if(S.mode==="ar"){ if(a) act.tiles(); if(bb) act.again(); }
     else if(a&&!left){ S.needStart=true; S.pitch=0; S.walkV.set(0,0,0); say(["Späť pri dverách"],2000); } } // only A: a B that misses an item must not throw you back to the door
 
@@ -3624,6 +3643,7 @@ const XR=(()=>{
         const t=angle(Math.sin(yawPitch.yaw),Math.cos(yawPitch.yaw))-angle(-S.headM.elements[8],-S.headM.elements[10]); rig.rotation.set(0,t,0);
         v1.copy(S.headL).applyAxisAngle(UP,t); rig.position.set(walkPos.x-v1.x,EYE-S.headL.y,walkPos.z-v1.z); /* eyes at 1.70 m whether you sit or stand (Rob, 23 Dec); A sets it again */; }
       setTilt(); rig.updateMatrixWorld(true); S.headW.copy(S.headL).applyMatrix4(tilt.matrixWorld);
+      if(S.mode==="vr"&&fadeWalls(S.headW)) renderer.shadowMap.needsUpdate=true; // out in the park the walls towards you turn see-through, as on screen (Rob, 24 Dec)
       // controllers
       let aim=null; const seen=[false,false];
       for(const src of xf.session.inputSources){ if(src.targetRayMode!=="tracked-pointer") continue;
@@ -3866,7 +3886,16 @@ resize(); { const st=readState(); lastShape=JSON.stringify([st.L,st.W,st.H]); bu
   if(sv){ try{ UNDO.push(...sv.undo); REDO.push(...(sv.redo||[])); planLoad(sv.cur);
     if($("wContinue")){ $("wContinue").hidden=false; $("wContinueNote").hidden=false; $("wContinueNote").textContent="Uložené v tomto zariadení "+new Date(sv.t).toLocaleString("sk-SK", {day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})+". Vždy sa môžete vrátiť tlačidlom Späť."; } restored=true; }
     catch(e){ console.warn("Uložená kúpeľňa sa nedala načítať:",e); UNDO.length=0; REDO.length=0; MANUAL={}; applyPreset(PRESETS.empty); rebuild(); } } // never let an old save stop the 3D view from drawing
-  if(!restored) commitStep(); undoButtons(); }
+  if(!restored){ if(PRESETS.modern.design){ undoQuiet=true; openPreset("modern"); } else commitStep(); } undoButtons(); }
+if(new URLSearchParams(location.search).has("navrh")) setTimeout(showDesignBox,600); // robsapps.github.io/mirad/?navrh : copy the bathroom on this screen as text
+function showDesignBox(){ const sp=document.querySelector(".splash"); if(sp) sp.remove(); showWelcome(false);
+  const txt=JSON.stringify(designNow()), box=document.createElement("div"); box.className="welcome"; box.style.zIndex="70";
+  box.innerHTML='<div class="wbox" style="max-width:560px"><h1>Váš návrh kúpeľne</h1><p>Ťuknite na <b>Kopírovať</b> a potom ho vložte do správy pre nás (Cmd+V / Ctrl+V). Je to celý návrh: rozmery, obklady, každý výrobok a kde stojí.</p>'+
+    '<textarea readonly style="width:100%;height:120px;font:12px monospace"></textarea><div class="wrow"><button type="button" class="wbtn big">Kopírovať</button><button type="button" class="wbtn ghost">Zavrieť</button></div><p class="sub" aria-live="polite"></p></div>';
+  const ta=box.querySelector("textarea"), [cp,cl]=box.querySelectorAll("button"), note=box.querySelector(".sub"); ta.value=txt;
+  cp.addEventListener("click",async()=>{ let ok=false; try{ await navigator.clipboard.writeText(txt); ok=true; }catch(e){ ta.focus(); ta.select(); try{ ok=document.execCommand("copy"); }catch(_){} }
+    note.textContent=ok?"Skopírované. Teraz ho vložte do správy.":"Kopírovanie nefungovalo: označte text v rámčeku a skopírujte ho ručne."; });
+  cl.addEventListener("click",()=>box.remove()); document.body.appendChild(box); }
 tick();
 })();
 </script>
