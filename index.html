@@ -807,8 +807,8 @@ try{ const pm=new THREE.PMREMGenerator(renderer), es=skyEnvScene(); scene.enviro
 if(!envOK&&THREE.RoomEnvironment){ try{ const pm=new THREE.PMREMGenerator(renderer); scene.environment=pm.fromScene(new THREE.RoomEnvironment(),0.04).texture; envOK=true; }catch(e){} }
 scene.add(new THREE.HemisphereLight(0xffffff,0xd9d3c9,envOK?0.15:0.85));
 const SUN_DIR=new THREE.Vector3(2.5,6,3).normalize(); // the one sun: lights the room, casts the shadows, and is drawn in the sky in this direction
-const sun=new THREE.DirectionalLight(0xfff3e0,envOK?1.5:0.5); sun.position.copy(SUN_DIR).multiplyScalar(7); sun.castShadow=true;
-sun.shadow.mapSize.set(1024,1024); sun.shadow.bias=-0.0005; sun.shadow.normalBias=0.03; // 1024 over 8 m: the soft filter spreads an edge over about 2 cm, like daylight, and costs a quarter of the 2048 map sun.shadow.radius=4;
+const sun=new THREE.DirectionalLight(0xfff3e0,envOK?1.2:0.5); sun.position.copy(SUN_DIR).multiplyScalar(7); sun.castShadow=true; // 1.2 with a stronger sky light (below): the walls' own shadow no longer leaves half the room in the dark
+sun.shadow.mapSize.set(1024,1024); sun.shadow.bias=-0.0005; sun.shadow.normalBias=0.03; // 1024 over 8 m: the soft filter spreads an edge over about 2 cm, like daylight, and costs a quarter of the 2048 map
 Object.assign(sun.shadow.camera,{left:-4,right:4,top:4,bottom:-4}); scene.add(sun);
 const ceilingLight=new THREE.PointLight(0xffe9cc,0,7,2); // kept for old code paths, never added: the room is open to the sky
 // warm daylight that comes in through the window and draws a soft patch of light on the floor and fixtures
@@ -826,7 +826,7 @@ scene.add(winLight); scene.add(winLight.target);
 // window.LOOK_LITE (set by the headset code) or a running VR session switches the costly parts off.
 // light balance: a warmer sun against the cool light of the sky, and a touch more exposure now that the shade has depth
 sun.color.set(0xffe9cc); renderer.toneMappingExposure=0.9;
-scene.traverse(o=>{ if(o.isHemisphereLight&&envOK){ o.intensity=0.3; o.color.set(0xeaf2ff); o.groundColor.set(0xd8cfc0); } }); // more soft light in the shade: Mirad's showroom pictures are bright and airy, the shaded room was murky
+scene.traverse(o=>{ if(o.isHemisphereLight&&envOK){ o.intensity=0.45; o.color.set(0xeaf2ff); o.groundColor.set(0xd8cfc0); } }); // more soft light in the shade: Mirad's showroom pictures are bright and airy, the shaded room was murky
 // several small geometries as one, so a door or a tree costs one draw call
 function joinGeos(list,tints){ const pos=[], nor=[], col=[], idx=[]; list.forEach((g,k)=>{ const o=pos.length/3, P=g.attributes.position, N=g.attributes.normal, t=tints?tints[k]:1; for(let i=0;i<P.count;i++){ pos.push(P.getX(i),P.getY(i),P.getZ(i)); nor.push(N.getX(i),N.getY(i),N.getZ(i)); col.push(t,t,t); }
     if(g.index) for(let i=0;i<g.index.count;i++) idx.push(g.index.getX(i)+o); else for(let i=0;i<P.count;i++) idx.push(i+o); g.dispose(); });
@@ -2448,6 +2448,7 @@ function setView(v){
   camera.fov = v==="top" ? 12 : v==="walk" ? 70 : 55; camera.updateProjectionMatrix();
   const {L,W,H}=dims, span=Math.max(L,W)+0.9, half=THREE.MathUtils.degToRad(camera.fov/2);
   ceiling.visible=v==="walk"; if(room) room.traverse(o=>{ if(o.userData.walkOnly) o.visible=v==="walk"; }); labels.forEach(l=>l.visible=v!=="walk");
+  { const far=v==="top"?1:500, c=sun.shadow.camera; if(c.far!==far){ c.far=far; c.updateProjectionMatrix(); invalidate(); } shadeMat.opacity=v==="top"?0.5:1; } // plan view: sun shadows seen from straight above read as stains on the floor, so the shadow map is left empty there (no shader rebuild); the soft patches under the items stay, at half strength
   if(PARK&&PARK.userData.lawn){ const l=PARK.userData.lawn, on=v!=="top"; if(l.receiveShadow!==on){ l.receiveShadow=on; l.material.needsUpdate=true; } } // plan view: the walls' long shadow on the lawn read as a dark band across the drawing
   if(v==="walk"){
     orbit.enabled=false; camera.near=0.05;
