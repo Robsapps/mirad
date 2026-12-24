@@ -366,6 +366,7 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/environments/RoomEnvironment.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/objects/Reflector.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/meshopt_decoder.js"></script>
 <script src="config.js"></script>
 <script id="model-data" type="application/json">/*MODELS*/{"decor-plant": "models/decor-plant.glb", "laufen-alessi-wc": "models/laufen-alessi-wc.glb"}</script>
@@ -751,6 +752,111 @@ const winLight=new THREE.SpotLight(0xfff0dc,0,14,0.6,0.7,1); winLight.castShadow
 winLight.shadow.mapSize.set(2048,2048); winLight.shadow.bias=-0.0003; winLight.shadow.normalBias=0.02; winLight.shadow.radius=6; winLight.shadow.camera.near=0.5;
 scene.add(winLight); scene.add(winLight.target);
 
+// ---------- the finishing look (24 Dec): what made the room look drawn rather than photographed ----------
+// Everything here costs nothing or next to nothing per frame, so it also runs on a phone and in the headset:
+//  - contact shade: soft dark patches where things meet the floor and the walls, and along the room's corners (two merged meshes with
+//    see-through corners painted per vertex: no extra shadow maps, no extra passes)
+//  - room light: the room itself is photographed into a small cube whenever it changes and used as the surrounding light, so chrome,
+//    ceramic and glossy tiles reflect the real walls, floor and window, and the walls tint the shade (never per frame, never in VR)
+//  - mirrors: a true mirror image outside VR (drawn only when a mirror is in view); in the headset the room light stands in for it
+// window.LOOK_LITE (set by the headset code) or a running VR session switches the costly parts off.
+// light balance: a warmer sun against the cool light of the sky, and a touch more exposure now that the shade has depth
+sun.color.set(0xffe9cc); renderer.toneMappingExposure=0.9;
+scene.traverse(o=>{ if(o.isHemisphereLight&&envOK){ o.intensity=0.3; o.color.set(0xeaf2ff); o.groundColor.set(0xd8cfc0); } }); // more soft light in the shade: Mirad's showroom pictures are bright and airy, the shaded room was murky
+const LOOK={ lite:()=>!!window.LOOK_LITE||renderer.xr.isPresenting, mirrors:[], shade:[] };
+const shadeMat=new THREE.MeshBasicMaterial({color:0x000000,vertexColors:true,transparent:true,depthWrite:false,fog:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}); shadeMat.userData.shared=true; shadeMat.userData.lin=true;
+// one soft patch: a rounded outline (half sizes a × b, corner roundness 0..1), full strength inside, fading out over the margin m.
+// P(u,v) turns the patch's own flat coordinates into a point in the room.
+function shadePatch(buf,P,cu,cv,a,b,m,k,round){
+  const N=28, r=Math.min(a,b)*Math.max(0.05,Math.min(1,round)), rings=[[-Math.min(m*0.6,Math.min(a,b)*0.55),k],[m*0.3,k*0.42],[m*0.65,k*0.12],[m,0]], base=buf.pos.length/3;
+  const pt=(i,off)=>{ const t=i/N*Math.PI*2, c=Math.cos(t), s=Math.sin(t), ex=2/Math.max(0.3,1-0.72*(1-r/Math.min(a,b))), n=Math.pow(Math.pow(Math.abs(c),ex)+Math.pow(Math.abs(s),ex),-1/ex); // superellipse: a box with round corners
+    return [cu+c*n*(a+off),cv+s*n*(b+off)]; };
+  const push=(u,v,al)=>{ const q=P(u,v); buf.pos.push(q[0],q[1],q[2]); buf.col.push(0,0,0,al); };
+  push(cu,cv,k); rings.forEach(([off,al])=>{ for(let i=0;i<N;i++){ const q=pt(i,off); push(q[0],q[1],al); } });
+  for(let i=0;i<N;i++) buf.idx.push(base,base+1+i,base+1+(i+1)%N);
+  for(let rg=0;rg<rings.length-1;rg++) for(let i=0;i<N;i++){ const p0=base+1+rg*N+i, p1=base+1+rg*N+(i+1)%N, q0=p0+N, q1=p1+N; buf.idx.push(p0,q0,p1,p1,q0,q1); }
+}
+// a strip that is dark along one edge and fades away from it (room corners)
+function shadeStrip(buf,P,u0,u1,wd,k){ const st=[[0,k],[wd*0.35,k*0.4],[wd*0.7,k*0.1],[wd,0]], base=buf.pos.length/3;
+  st.forEach(([v,al])=>{ [u0,u1].forEach(u=>{ const q=P(u,v); buf.pos.push(q[0],q[1],q[2]); buf.col.push(0,0,0,al); }); });
+  for(let i=0;i<st.length-1;i++){ const p=base+i*2; buf.idx.push(p,p+1,p+2,p+1,p+3,p+2); } }
+function shadeMesh(buf){ if(!buf.idx.length) return null; const g=new THREE.BufferGeometry(); g.setAttribute("position",new THREE.Float32BufferAttribute(buf.pos,3)); g.setAttribute("color",new THREE.Float32BufferAttribute(buf.col,4)); g.setIndex(buf.idx);
+  const m=new THREE.Mesh(g,shadeMat); m.material.side=THREE.DoubleSide; m.renderOrder=2; m.userData.noPick=true; m.userData.shade=true; m.raycast=()=>{}; return m; }
+// room light: photograph the room into a small cube from its middle and use that as the surrounding light and reflections
+const SKY_ENV=scene.environment; let envRT=null, envTimer=0, envPM=null, envCube=null, envCam=null;
+function lookEnvNow(){
+  if(!room||!envOK||LOOK.lite()||typeof carry!=="undefined"&&carry) return false;
+  try{
+    if(!envCube){ const fl=renderer.capabilities.isWebGL2?renderer.extensions.get("EXT_color_buffer_float")||renderer.extensions.get("EXT_color_buffer_half_float"):renderer.extensions.get("EXT_color_buffer_half_float");
+      envCube=new THREE.WebGLCubeRenderTarget(128,fl?{type:THREE.HalfFloatType,format:THREE.RGBAFormat,encoding:THREE.LinearEncoding,generateMipmaps:false,minFilter:THREE.LinearFilter}:{encoding:THREE.sRGBEncoding,generateMipmaps:false,minFilter:THREE.LinearFilter});
+      envCam=new THREE.CubeCamera(0.05,95,envCube); envPM=new THREE.PMREMGenerator(renderer); envPM.compileCubemapShader(); }
+    // the cube sees the whole room: walls that are faded for the outside view count as solid, labels, mirrors and helpers stay out of it
+    LOOK.busy=true; const undo=[]; const set=(o,k,v)=>{ if(o[k]!==v){ undo.push([o,k,o[k]]); o[k]=v; } };
+    Object.values(wallGroups).forEach(g=>g.children.forEach(m=>{ if(m.material&&m.material.map){ set(m.material,"opacity",1); set(m.material,"depthWrite",true); } else if(!m.userData.win) set(m,"visible",true); }));
+    labels.forEach(l=>set(l,"visible",false)); LOOK.mirrors.forEach(m=>set(m,"visible",false)); fixtures.forEach(f=>{ if(f.userData.key==="mirror") set(f,"visible",false); });
+    scene.children.forEach(o=>{ if(o!==room&&!o.isLight&&o.visible) set(o,"visible",false); });
+    const {H}=dims; envCam.position.set(0.083,Math.min(1.3,H*0.5),0.061); const bg=scene.background; scene.background=null;
+    const xe=renderer.xr.enabled, sa=renderer.shadowMap.autoUpdate; renderer.xr.enabled=false; renderer.shadowMap.autoUpdate=false;
+    for(let pass=0;pass<2;pass++){ envCam.update(renderer,scene); const rt=envPM.fromCubemap(envCube.texture); scene.environment=rt.texture; if(envRT) envRT.dispose(); envRT=rt; } // twice: the second look includes the light the walls throw back
+    renderer.xr.enabled=xe; renderer.shadowMap.autoUpdate=sa; scene.background=bg; undo.reverse().forEach(([o,k,v])=>o[k]=v);
+    if(typeof swScene!=="undefined") swScene.environment=scene.environment;
+    LOOK.busy=false; invalidate(false); return true;
+  }catch(e){ LOOK.busy=false; scene.environment=SKY_ENV; return false; }
+}
+LOOK.envNow=lookEnvNow; LOOK.cube=()=>envCube;
+function lookEnvSoon(ms){ clearTimeout(envTimer); envTimer=setTimeout(lookEnvNow,ms==null?160:ms); }
+// mirrors: a true mirror image (the room drawn once more from behind the glass, only while a mirror is in view). The picture is kept
+// in the room's own light and goes through the same tone curve as everything else, so a mirror is neither brighter nor flatter than the room.
+const MIRROR_SHADER={ uniforms:{color:{value:null},tDiffuse:{value:null},textureMatrix:{value:null}},
+  vertexShader:"uniform mat4 textureMatrix; varying vec4 vUv; void main(){ vUv=textureMatrix*vec4(position,1.0); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }",
+  fragmentShader:"uniform sampler2D tDiffuse; varying vec4 vUv; void main(){ vec4 c=sRGBToLinear(texture2DProj(tDiffuse,vUv)); gl_FragColor=vec4(c.rgb*vec3(0.93,0.95,0.95),1.0);\n#include <tonemapping_fragment>\n#include <encodings_fragment>\n}" };
+LOOK.phone=matchMedia("(pointer:coarse)").matches;
+LOOK.mirrorPx=()=>LOOK.hd?2048:(matchMedia("(pointer:coarse)").matches||Math.min(innerWidth,innerHeight)<700)?512:1024;
+// quads = [[centre x, centre y, width, height], …] in the item's own wall coordinates, z = how far the glass stands out; round = radius of a round mirror
+function mirrorFace(g,quads,z,round){
+  if(!LOOK.live||!THREE.Reflector) return null;
+  let geo; if(round){ geo=new THREE.CircleGeometry(round,56); geo.translate(quads[0][0],quads[0][1],0); }
+  else { const pos=[], idx=[]; quads.forEach(([cx,cy,w,h],i)=>{ pos.push(cx-w/2,cy-h/2,0, cx+w/2,cy-h/2,0, cx+w/2,cy+h/2,0, cx-w/2,cy+h/2,0); idx.push(i*4,i*4+1,i*4+2,i*4,i*4+2,i*4+3); });
+    geo=new THREE.BufferGeometry(); geo.setAttribute("position",new THREE.Float32BufferAttribute(pos,3)); geo.setIndex(idx); geo.computeVertexNormals(); }
+  const px=LOOK.mirrorPx(), m=new THREE.Reflector(geo,{textureWidth:px,textureHeight:px,clipBias:0.003,shader:MIRROR_SHADER}), rt=m.getRenderTarget();
+  if(renderer.capabilities.isWebGL2&&renderer.extensions.get("EXT_color_buffer_float")){ rt.texture.type=THREE.HalfFloatType; rt.texture.format=THREE.RGBAFormat; } // keeps the bright sunlit spots bright in the mirror
+  rt.texture.generateMipmaps=false; m.position.z=z; m.material.userData.lin=true; m.userData.mirrorFace=true;
+  const draw=m.onBeforeRender; m.userData.skipped=true;
+  m.onBeforeRender=function(r,sc,cam){ if(LOOK.busy||sc!==scene||view==="top") return;
+    if(LOOK.phone&&!LOOK.photo){ // phones and tablets: while you move, the mirror is redrawn every other frame; one more frame is asked for, so it is always right once you stand still
+      if(!this.userData.skipped){ this.userData.skipped=true; redraw=Math.max(redraw,2); return; } this.userData.skipped=false; }
+    LOOK.busy=true; try{ draw.call(this,r,sc,cam); } finally{ LOOK.busy=false; } }; // never a mirror inside a mirror
+  g.add(m); LOOK.mirrors.push(m); return m;
+}
+function lookReset(){ LOOK.mirrors.forEach(m=>{ try{ m.getRenderTarget().dispose(); }catch(e){} }); LOOK.mirrors=[]; }
+// in the headset the second drawing of the room is too dear: the plain mirror underneath shows the room light instead
+scene.onBeforeRender=()=>{ if(LOOK.busy) return; const on=!LOOK.lite(); for(const m of LOOK.mirrors) if(m.visible!==on) m.visible=on;
+  const still=!(carry&&carry.moved&&!carry.door); if(LOOK.itemsOn!==still){ LOOK.itemsOn=still; (LOOK.items||[]).forEach(m=>{ m.material=still?shadeMat:shadeOff; }); } }; // an item in the hand leaves its patch behind: hide the patches until it is put down
+LOOK.unseen=new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:false}); LOOK.unseen.userData.shared=true; LOOK.unseen.userData.lin=true;
+const shadeOff=new THREE.MeshBasicMaterial({visible:false}); shadeOff.userData.shared=true; shadeOff.userData.lin=true;
+LOOK.mirrorSize=px=>LOOK.mirrors.forEach(m=>m.getRenderTarget().setSize(px,px));
+function lookShade(defs){
+  LOOK.shade=[]; LOOK.itemsOn=true; if(!room) return; const {L,W,H}=dims, EPS=0.003, nb=()=>({pos:[],col:[],idx:[]}), fl=nb(), fi=nb(), wl={}, wi={}; Object.keys(defs).forEach(k=>{ wl[k]=nb(); wi[k]=nb(); }); LOOK.items=[];
+  const onFloor=(u,v)=>[u,EPS,v], onWall=w=>(u,v)=>[w.o[0]+w.d[0]*u-w.n[0]*EPS,v,w.o[1]+w.d[1]*u-w.n[1]*EPS];
+  // room corners: floor against each wall, each wall against the floor, and the upright corners
+  Object.entries(defs).forEach(([key,w])=>{ const PW=onWall(w);
+    shadeStrip(fl,(u,v)=>[w.o[0]+w.d[0]*u-w.n[0]*v,EPS,w.o[1]+w.d[1]*u-w.n[1]*v],0,w.len,0.3,0.34);
+    shadeStrip(wl[key],PW,0,w.len,0.26,0.3);
+    shadeStrip(wl[key],(u,v)=>PW(v,u),0,H,0.2,0.26); shadeStrip(wl[key],(u,v)=>PW(w.len-v,u),0,H,0.2,0.26); });
+  // every item: a patch on the floor under it (weaker the higher it hangs) and one on the wall it stands against
+  room.updateMatrixWorld(true); const bx=new THREE.Box3(), rp=room.position;
+  fixtures.forEach(f=>{ const key=f.userData.key; if(!f.visible) return; bx.setFromObject(f); if(bx.isEmpty()) return;
+    const x0=Math.max(0,bx.min.x-rp.x), x1=Math.min(L,bx.max.x-rp.x), z0=Math.max(0,bx.min.z-rp.z), z1=Math.min(W,bx.max.z-rp.z), y0=Math.max(0,bx.min.y), y1=Math.min(H,bx.max.y);
+    if(x1-x0<0.02||z1-z0<0.02) return; const glassy=key==="shower"||key==="tubscreen", round=key==="tub"||key==="wc"||key==="bidet"?0.85:0.3;
+    if(y0<0.62&&key!=="mirror"){ const lift=y0/0.62, k=(glassy?0.22:0.5)*(1-lift*0.75), m=0.07+y0*0.45; shadePatch(fi,onFloor,(x0+x1)/2,(z0+z1)/2,(x1-x0)/2,(z1-z0)/2,m,k,round); }
+    Object.entries(defs).forEach(([wk,w])=>{ // distance of the item's box from this wall's inner face
+      const along=w.d[0]?[x0,x1]:[z0,z1], gap=w.n[0]===-1?x0:w.n[0]===1?L-x1:w.n[1]===-1?z0:W-z1, deep=w.n[0]?x1-x0:z1-z0; if(gap>0.05||glassy) return;
+      const u0=w.d[0]>0?along[0]:w.d[0]<0?L-along[1]:w.d[1]>0?along[0]:W-along[1], u1=u0+(along[1]-along[0]), m=Math.min(0.13,0.04+deep*0.3);
+      shadePatch(wi[wk],onWall(w),(u0+u1)/2,(y0+y1)/2,(u1-u0)/2,(y1-y0)/2,m,key==="mirror"?0.26:key==="tub"?0.14:Math.min(0.3,0.14+deep*0.35),0.25); }); });
+  const put=(buf,par,item)=>{ const m=shadeMesh(buf); if(m){ par.add(m); LOOK.shade.push(m); if(item) LOOK.items.push(m); } };
+  put(fl,room); put(fi,room,true); Object.keys(defs).forEach(k=>{ put(wl[k],wallGroups[k]); put(wi[k],wallGroups[k],true); }); // the items' patches are their own meshes: they step aside while something is being carried
+}
+
 function setSceneBg(){ const c=getComputedStyle(document.documentElement).getPropertyValue("--scene").trim()||"#e3e9eb"; scene.background=new THREE.Color(c); }
 setSceneBg();
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change",setSceneBg);
@@ -985,6 +1091,10 @@ const MAT=(()=>{ const m={
   white:new THREE.MeshStandardMaterial({color:0xf4f4f2,roughness:0.4}),
   gun:new THREE.MeshStandardMaterial({color:0x55585b,metalness:0.7,roughness:0.35})
 }; Object.values(m).forEach(x=>x.userData.shared=true); return m; })();
+// glass (24 Dec): clear when you look straight through it and shiny when you look along it, like real glass. It used to be an even grey
+// veil over everything behind it. The reflections of the room and the sun's glint are added on top; nothing behind is dimmed.
+(g=>{ g.color.set(0x2c3d40); g.opacity=1; g.roughness=0.03; g.metalness=0; g.envMapIntensity=1.2; g.premultipliedAlpha=true;
+  g.onBeforeCompile=sh=>{ sh.fragmentShader=sh.fragmentShader.replace("gl_FragColor = vec4( outgoingLight, diffuseColor.a );","float glFr=pow(1.0-abs(dot(geometry.viewDir,geometry.normal)),4.0); gl_FragColor = vec4( (outgoingLight-reflectedLight.directSpecular*0.9)*mix(0.3,0.1,glFr), mix(0.05,0.3,glFr) );").replace("#include <premultiplied_alpha_fragment>",""); }; })(MAT.glass);
 function box(g,mat,w,h,d,x,y,z){ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat); m.position.set(x,y,z); m.castShadow=m.receiveShadow=true; g.add(m); return m; }
 // many small pieces of one material as one geometry: [[geometry, matrix], ...] -> one BufferGeometry (position, normal, uv), so they cost one draw call
 function mergeGeos(parts){ let n=0; const flat=parts.map(([g,m])=>{ const c=(g.index?g.toNonIndexed():g.clone()).applyMatrix4(m); n+=c.attributes.position.count; return c; });
@@ -1197,8 +1307,8 @@ function buildPark(){
   // grass: a big lawn with a mottled texture, a little below the bathroom slab so nothing shares a face with it
   const grassTex=parkTex(256,256,(x,w,h)=>{ x.fillStyle="#4f8030"; x.fillRect(0,0,w,h);
     for(let i=0;i<5200;i++){ const v=rnd(); x.fillStyle=v<0.45?"#447527":v<0.8?"#5f9338":v<0.95?"#76a845":"#36601f"; x.fillRect(rnd()*w,rnd()*h,1+rnd()*2,2+rnd()*4); } },60);
-  const lawn=new THREE.Mesh(new THREE.CircleGeometry(78,48),new THREE.MeshStandardMaterial({map:grassTex,roughness:1}));
-  lawn.rotation.x=-Math.PI/2; lawn.position.y=-0.05; lawn.receiveShadow=true; P.add(lawn);
+  const lawn=new THREE.Mesh(new THREE.CircleGeometry(78,48),new THREE.MeshStandardMaterial({map:grassTex,roughness:1,color:0xc6ccb4})); // a calmer green: the lawn was the loudest thing on the screen
+  lawn.rotation.x=-Math.PI/2; lawn.position.y=-0.05; lawn.receiveShadow=true; P.add(lawn); P.userData.lawn=lawn;
   // a gravel path looping round the lawn
   const path=new THREE.Mesh(new THREE.RingGeometry(9.2,10.6,72),new THREE.MeshStandardMaterial({color:0xb9a988,roughness:1}));
   path.rotation.x=-Math.PI/2; path.position.y=-0.045; path.receiveShadow=true; P.add(path);
@@ -1844,13 +1954,14 @@ function makeFixture(p,s){
     if(pr.shape==="cabinet"){ const mw=pr.w/100, mh=pr.h/100, md=pr.d/100, cy=1.55;
       box(g,FURN_MAT.alu,mw,mh,md-0.02,w/2,cy,(md-0.02)/2);
       for(let i=0;i<3;i++){ const fw=mw/3-0.004; box(g,MAT.mirror,fw,mh-0.004,0.018,w/2-mw/2+mw*(i+0.5)/3,cy,md-0.01); }
+      mirrorFace(g,[0,1,2].map(i=>[w/2-mw/2+mw*(i+0.5)/3,cy,mw/3-0.006,mh-0.006]),md-0.0005);
       box(g,MAT.led,0.01,mh-0.06,0.006,w/2-mw/2-0.003,cy,md-0.03); box(g,MAT.led,0.01,mh-0.06,0.006,w/2+mw/2+0.003,cy,md-0.03);
     } else if(pr.shape==="rect"){ const mw=pr.w/100, mh=pr.h/100, cy=1.55, t=0.012;
-      box(g,MAT.mirror,mw-0.01,mh-0.01,0.008,w/2,cy,0.012);
+      box(g,MAT.mirror,mw-0.01,mh-0.01,0.008,w/2,cy,0.012); mirrorFace(g,[[w/2,cy,mw-0.022,mh-0.022]],0.0165);
       box(g,MAT.black,mw,t,0.025,w/2,cy+mh/2-t/2,0.0125); box(g,MAT.black,mw,t,0.025,w/2,cy-mh/2+t/2,0.0125);
       box(g,MAT.black,t,mh,0.025,w/2-mw/2+t/2,cy,0.0125); box(g,MAT.black,t,mh,0.025,w/2+mw/2-t/2,cy,0.0125);
     } else { const r=(pr.w||60)/200, cy=1.5;
-      const m=cyl(g,MAT.mirror,r,r,0.02,w/2,cy,0.015); m.rotation.x=Math.PI/2;
+      const m=cyl(g,MAT.mirror,r,r,0.02,w/2,cy,0.015); m.rotation.x=Math.PI/2; mirrorFace(g,[[w/2,cy]],0.0255,r-0.011);
       const ring=new THREE.Mesh(new THREE.TorusGeometry(r,0.012,12,64),MAT.black); ring.position.set(w/2,cy,0.02); g.add(ring);
       if(pr.led){ const led=new THREE.Mesh(new THREE.TorusGeometry(r-0.045,0.004,8,64),MAT.led); led.position.set(w/2,cy,0.026); g.add(led); } }
   } else if(p.key==="wc"){
@@ -1898,7 +2009,7 @@ function makeFixture(p,s){
 
 function build(s){
   lastState=s; invalidate(); fadeSig="";
-  if(room){ scene.remove(room); disposeGroup(room); }
+  if(room){ scene.remove(room); disposeGroup(room); } lookReset();
   room=new THREE.Group(); wallGroups={}; labels=[]; doorParts=[]; winParts=[];
   const L=s.L/100, W=s.W/100, H=s.H/100; dims={L,W,H};
   room.position.set(-L/2,0,-W/2);
@@ -1949,7 +2060,7 @@ function build(s){
       cur=op.b;
       const mid=(op.a+op.b)/2, cx=w.o[0]+w.d[0]*mid, cz=w.o[1]+w.d[1]*mid, rot=Math.atan2(-w.d[1],w.d[0]);
       if(op.type==="win"){
-        const glass=new THREE.Mesh(new THREE.PlaneGeometry(op.b-op.a,op.y1-op.y0),new THREE.MeshStandardMaterial({color:0xbfe3ee,transparent:true,opacity:0.16,roughness:0.05,metalness:0.1,side:THREE.DoubleSide}));
+        const glass=new THREE.Mesh(new THREE.PlaneGeometry(op.b-op.a,op.y1-op.y0),MAT.glass);
         glass.position.set(cx+w.n[0]*T*0.6,(op.y0+op.y1)/2,cz+w.n[1]*T*0.6); glass.rotation.y=rot; glass.userData.win=true; winParts.push(glass); g.add(glass);
         const sill=new THREE.Mesh(new THREE.BoxGeometry(op.b-op.a+0.06,0.03,T+0.06),new THREE.MeshStandardMaterial({color:0xe9e6e0,roughness:0.4}));
         sill.position.set(cx+w.n[0]*T/2,op.y0-0.013,cz+w.n[1]*T/2); sill.rotation.y=rot; sill.userData.win=true; winParts.push(sill); g.add(sill);
@@ -1983,6 +2094,9 @@ function build(s){
           const lever=new THREE.Mesh(new THREE.BoxGeometry(0.13,0.018,0.018),metal); lever.position.set(lw-0.07-0.055,1.0,sd*0.045); leaf.add(lever); });
         [0.25,lh-0.25].forEach(y=>{ const hinge=new THREE.Mesh(new THREE.CylinderGeometry(0.008,0.008,0.1,10),metal); hinge.position.set(0,y,0); leaf.add(hinge); });
         leaf.position.set(hx,0,hz); leaf.rotation.y=Math.atan2(-dir[1],dir[0]); leaf.userData.door=true; doorParts.push(leaf); g.add(leaf);
+        { // the slit between the frame and the open leaf at the hinges let a thin blade of sunlight cut across the floor: an unseen strip closes it for the shadows only
+          const n0=out?T:hn-0.03, n1=out?hn+0.03:0, s0=op.a+LN-0.02, s1=op.a+LN+0.035, bl=new THREE.Mesh(new THREE.BoxGeometry(s1-s0,lh,n1-n0),LOOK.unseen);
+          bl.position.set(w.o[0]+w.d[0]*(s0+s1)/2+w.n[0]*(n0+n1)/2,lh/2,w.o[1]+w.d[1]*(s0+s1)/2+w.n[1]*(n0+n1)/2); bl.rotation.y=rot; bl.castShadow=true; bl.userData.noPick=true; bl.raycast=()=>{}; g.add(bl); }
       }
     });
     piece(cur,w.len+T,0,H);
@@ -2004,10 +2118,12 @@ function build(s){
   CUR_TAPS={basin:s.items.includes("basintap")?s.picks.basintap:null, bath:s.items.includes("bathtap")?s.picks.bathtap:null, screen:s.items.includes("tubscreen")?s.picks.tubscreen:null, soap:s.items.includes("soap")?(s.picks.soap||true):null, underBasin:s.items.includes("underbasin")?s.picks.underbasin:null, paper:s.items.includes("paper")?(s.picks.paper||true):null, brush:s.items.includes("brush")?(s.picks.brush||true):null, shower:s.items.includes("__none__")?null:(s.items.includes("showerset")?s.picks.showerset:null)};
   ["showertray","showertap","concealedtap","showerhead","flushplate","wcseat","bidettap","pedestal","extra"].forEach(k=>{ CUR_TAPS[k]=s.items.includes(k)?s.picks[k]:null; });
   lastPlaced=fit.placed; PLANT_DONE=false;
-  fixtures=fit.placed.filter(p=>!p.attached).map(p=>makeFixture(p,s)); fixtures.forEach(f=>room.add(f));
+  LOOK.live=true; fixtures=fit.placed.filter(p=>!p.attached).map(p=>makeFixture(p,s)); LOOK.live=false; fixtures.forEach(f=>room.add(f));
+  lookShade(defs); // soft contact shade under and behind every item and along the room corners
   // material colours are written as sRGB hex codes; convert them once to linear so blacks stay black and colours match the catalogue
   room.traverse(o=>{ const ms=o.material?(Array.isArray(o.material)?o.material:[o.material]):[]; ms.forEach(m=>{ if(m.userData.lin) return; m.userData.lin=true; if(m.color) m.color.convertSRGBToLinear(); if(m.emissive) m.emissive.convertSRGBToLinear(); }); });
   scene.add(room);
+  lookEnvSoon(); // the room light follows every change, a moment later
   updateStats(s);
   const f=$("fit"); const msgs=[];
   if(!s.items.length) msgs.push("Zaškrtnite, čo zákazník chce mať v kúpeľni.");
@@ -2071,6 +2187,7 @@ function setView(v){
   camera.fov = v==="top" ? 12 : v==="walk" ? 70 : 55; camera.updateProjectionMatrix();
   const {L,W,H}=dims, span=Math.max(L,W)+0.9, half=THREE.MathUtils.degToRad(camera.fov/2);
   ceiling.visible=v==="walk"; if(room) room.traverse(o=>{ if(o.userData.walkOnly) o.visible=v==="walk"; }); labels.forEach(l=>l.visible=v!=="walk");
+  if(PARK&&PARK.userData.lawn){ const l=PARK.userData.lawn, on=v!=="top"; if(l.receiveShadow!==on){ l.receiveShadow=on; l.material.needsUpdate=true; } } // plan view: the walls' long shadow on the lawn read as a dark band across the drawing
   if(v==="walk"){
     orbit.enabled=false; camera.near=0.05;
     const s=lastState, wd=wallDefs(s.L/100,s.W/100)[s.door.wall], mid=(s.door.offset+s.door.width/2)/100;
@@ -2227,7 +2344,7 @@ function fadeWalls(){
     if(n[0]===-1) outside=p.x<-L/2+m; if(n[0]===1) outside=p.x>L/2-m;
     sig+=outside?1:0; if(outside) fadedWalls.add(g.userData.key);
     fixtures.forEach(f=>{ if(f.userData.key==="mirror"&&f.userData.wall===g.userData.key) f.visible=!outside; });
-    g.children.forEach(m=>{ if(m.material&&m.material.map){ m.material.opacity=outside?0.12:1; m.material.depthWrite=!outside; } else m.visible=!outside; m.castShadow=!outside; });
+    g.children.forEach(m=>{ if(m.material&&m.material.map){ m.material.opacity=outside?0.12:1; m.material.depthWrite=!outside; } else m.visible=!outside; m.castShadow=!outside&&!m.userData.shade; });
   });
   if(sig!==fadeSig){ fadeSig=sig; return true; } return false;
 }
@@ -2332,7 +2449,7 @@ $("photoBtn").addEventListener("click",async()=>{
   const W=2560,H=1440, oldPR=renderer.getPixelRatio(), oldW=viewer.clientWidth, oldH=viewer.clientHeight;
   labels.forEach(l=>l.visible=false);
   renderer.setPixelRatio(1); renderer.setSize(W,H,false); camera.aspect=W/H; camera.updateProjectionMatrix();
-  fadeWalls(); renderer.shadowMap.needsUpdate=true; renderer.render(scene,camera);
+  LOOK.photo=true; fadeWalls(); renderer.shadowMap.needsUpdate=true; renderer.render(scene,camera); LOOK.photo=false;
   const blob=await new Promise(r=>renderer.domElement.toBlob(r,"image/png"));
   renderer.setPixelRatio(oldPR); renderer.setSize(oldW,oldH,false); camera.aspect=oldW/Math.max(1,oldH); camera.updateProjectionMatrix();
   labels.forEach(l=>l.visible=view!=="walk");
@@ -2701,7 +2818,7 @@ $("hdBtn").addEventListener("click",async()=>{
   const keep={pos:camera.position.clone(),q:camera.quaternion.clone(),fov:camera.fov,target:orbit.target.clone(),orbitOn:orbit.enabled};
   btn.disabled=true; $("photoBtn").disabled=true;
   const OUT_W=3200,OUT_H=1800,SS=1.5, W=Math.round(OUT_W*SS), H=Math.round(OUT_H*SS);
-  const big=[sun,winLight]; big.forEach(l=>{ l.shadow.mapSize.set(4096,4096); if(l.shadow.map){ l.shadow.map.dispose(); l.shadow.map=null; } });
+  const big=[sun,winLight]; big.forEach(l=>{ l.shadow.mapSize.set(4096,4096); if(l.shadow.map){ l.shadow.map.dispose(); l.shadow.map=null; } }); LOOK.mirrorSize(2048); LOOK.photo=true; // sharp mirrors for the big pictures
   const out=document.createElement("canvas"); out.width=OUT_W; out.height=OUT_H; const og=out.getContext("2d"); og.imageSmoothingQuality="high";
   const files=[], shots=hdShots();
   try{
@@ -2716,7 +2833,7 @@ $("hdBtn").addEventListener("click",async()=>{
       files.push({name:`mirad-bathroom-${sh.name}.jpg`,data:new Uint8Array(await blob.arrayBuffer())});
     }
   } finally {
-    big.forEach(l=>{ l.shadow.mapSize.set(2048,2048); if(l.shadow.map){ l.shadow.map.dispose(); l.shadow.map=null; } });
+    big.forEach(l=>{ l.shadow.mapSize.set(2048,2048); if(l.shadow.map){ l.shadow.map.dispose(); l.shadow.map=null; } }); LOOK.mirrorSize(LOOK.mirrorPx()); LOOK.photo=false;
     view=oView; renderer.setPixelRatio(oPR); renderer.setSize(ow,oh,false);
     camera.fov=keep.fov; camera.aspect=ow/Math.max(1,oh); camera.position.copy(keep.pos); camera.quaternion.copy(keep.q); camera.updateProjectionMatrix();
     orbit.target.copy(keep.target); orbit.enabled=keep.orbitOn;
