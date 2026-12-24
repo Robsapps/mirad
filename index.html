@@ -161,6 +161,9 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 .starter .sbtns{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
 .starter .sbtns button{font:inherit;font-size:14px;font-weight:600;border:1px solid var(--accent);background:var(--accent);color:var(--accent-fg);border-radius:9px;padding:9px 14px;cursor:pointer}
 .starter .sbtns button:hover{filter:brightness(1.08)}
+.starter .sbtns button.on{background:var(--accent-soft);color:var(--fg)}
+.starter .sx{position:absolute;top:6px;right:8px;width:30px;height:30px;font:inherit;font-size:20px;line-height:1;border:0;background:none;color:var(--muted);cursor:pointer;border-radius:8px}
+.starter .sx:hover{background:var(--accent-soft);color:var(--fg)}
 .starter .salt{margin-top:9px;font-size:12.5px}
 .starter .salt button{font:inherit;font-size:12.5px;background:none;border:0;color:var(--accent);text-decoration:underline;cursor:pointer;padding:2px 4px}
 .starter:not([hidden]) ~ .hint{display:none}
@@ -402,10 +405,11 @@ header .restart{margin-top:8px}
     </div>
     <div class="undotoast" id="undoToast" hidden role="status" aria-live="polite"><span id="undoToastMsg"></span><button type="button" id="undoToastBtn">Späť</button><button type="button" class="x" id="undoToastX" aria-label="Zavrieť">×</button></div>
     <div class="photos"><button type="button" class="photo" id="photoBtn">Uložiť fotku</button><button type="button" class="photo hd" id="hdBtn" title="Päť obrázkov vo vysokom rozlíšení z rôznych uhlov v jednom súbore zip">HD fotky</button></div>
-    <div class="starter" id="starter" hidden role="group" aria-label="Pridať prvé zariadenie">
-      <h3>Miestnosť je pripravená. Čo do nej pridáme?</h3>
-      <p>Ťuknite na tlačidlo a zariadenie sa hneď objaví v miestnosti. Potom ho môžete posúvať, meniť alebo pridať ďalšie v zozname vľavo.</p>
-      <div class="sbtns"><button type="button" data-add="vanity">+ Umývadlo</button><button type="button" data-add="tub">+ Vaňa</button><button type="button" data-add="shower">+ Sprchovací kút</button><button type="button" data-add="wc">+ WC</button><button type="button" data-add="cabinet">+ Skrinka</button><button type="button" data-add="radiator">+ Radiátor</button></div>
+    <div class="starter" id="starter" hidden role="group" aria-label="Pridať zariadenie">
+      <button type="button" class="sx" id="starterX" aria-label="Zavrieť" title="Zavrieť">×</button>
+      <h3 id="starterH">Miestnosť je pripravená. Čo do nej pridáme?</h3>
+      <p id="starterP">Ťuknite na tlačidlá a zariadenie sa hneď objaví v miestnosti. Pridajte, koľko chcete, potom tento panel zavrite krížikom.</p>
+      <div class="sbtns"><button type="button" data-add="vanity" data-name="Umývadlo">+ Umývadlo</button><button type="button" data-add="tub" data-name="Vaňa">+ Vaňa</button><button type="button" data-add="shower" data-name="Sprchovací kút">+ Sprchovací kút</button><button type="button" data-add="wc" data-name="WC">+ WC</button><button type="button" data-add="cabinet" data-name="Skrinka">+ Skrinka</button><button type="button" data-add="radiator" data-name="Radiátor">+ Radiátor</button></div>
       <div class="salt">alebo <button type="button" id="starterAll">vložiť celú vzorovú kúpeľňu</button></div>
     </div>
     <div class="hint" id="hint"></div>
@@ -716,6 +720,7 @@ PANEL_ITEMS.forEach(it=>{
 });
 
 function applyPreset(p){
+  starterOpen=false; starterWasEmpty=false; // the add card: closed for a filled room, opens again for an empty one
   $("L").value=p.L; $("W").value=p.W; $("H").value=p.H;
   $("doorWall").value=p.door.wall; $("doorOffset").value=p.door.offset; $("doorWidth").value=p.door.width; setSwing(p.door.swing||"out");
   if(p.win){ $("winWall").value=p.win.wall; $("winOffset").value=p.win.offset; $("winWidth").value=p.win.width; $("winHeight").value=p.win.height; $("winSill").value=p.win.sill; }
@@ -2753,7 +2758,10 @@ $("undoToastBtn").addEventListener("click",undo); $("undoToastX").addEventListen
 window.addEventListener("pagehide",commitStep); document.addEventListener("visibilitychange",()=>{ if(document.hidden) commitStep(); }); // a change made just before closing is kept too
 // an empty room says where to start, in the tip over the room (the panel is on the left on computers, below the room on phones)
 const EMPTY_HINT=()=>PHONE.matches?"Miestnosť je prázdna. Nižšie v zozname zaškrtnite, čo do nej chcete: umývadlo, vaňu, WC…":"Miestnosť je prázdna. Vľavo zaškrtnite, čo do nej chcete: umývadlo, vaňu, WC…";
-function emptyHint(st){ const h=$("hint"); const sc=$("starter"); if(sc) sc.hidden=!!(st.items.length||view==="walk"||swapper||carry); if(swapper||carry) return; if(!st.items.length&&view!=="walk"){ if(h.textContent!==EMPTY_HINT()) h.textContent=EMPTY_HINT(); } else if(h.textContent.startsWith("Miestnosť je prázdna")) h.textContent=hints[view]; }
+var starterOpen=false, starterWasEmpty=false; // the add card opens whenever the room is empty and stays until its × is pressed
+function starterMark(st){ const any=st.items.length>0; $("starterH").textContent=any?"Pridajte ďalšie zariadenie":"Miestnosť je pripravená. Čo do nej pridáme?";
+  $("starter").querySelectorAll("button[data-add]").forEach(b=>{ const on=st.items.includes(b.dataset.add); b.classList.toggle("on",on); b.setAttribute("aria-pressed",String(on)); b.textContent=(on?"✓ ":"+ ")+b.dataset.name; b.title=on?"Ťuknite znova a odstránite ho z miestnosti":""; }); }
+function emptyHint(st){ const h=$("hint"); const sc=$("starter"); if(sc){ if(!st.items.length&&!starterWasEmpty) starterOpen=true; starterWasEmpty=!st.items.length; sc.hidden=!starterOpen||view==="walk"||!!swapper||!!carry; starterMark(st); } if(swapper||carry) return; if(!st.items.length&&view!=="walk"){ if(h.textContent!==EMPTY_HINT()) h.textContent=EMPTY_HINT(); } else if(h.textContent.startsWith("Miestnosť je prázdna")) h.textContent=hints[view]; }
 function rebuild(){
   const st=readState(), shape=JSON.stringify([st.L,st.W,st.H]);
   build(st); noteStep();
@@ -3032,11 +3040,13 @@ $("restart").addEventListener("click",()=>showWelcome(true));
 const STARTER_WITH={vanity:["basintap","mirror"],tub:["bathtap"],shower:["showerset"],wc:["paper"]};
 $("starter").querySelectorAll("button[data-add]").forEach(b=>b.addEventListener("click",()=>{
   const k=b.dataset.add, ks=[k].concat(STARTER_WITH[k]||[]), pk=Object.assign({},PRESETS.modern.picks,PRESETS.typical.picks);
+  if($("item-"+k).checked){ ks.forEach(key=>{ const c=$("item-"+key); if(c&&c.checked){ c.checked=false; c.dispatchEvent(new Event("change")); } }); rebuild(); return; } // already in the room: a second tap takes it out again
   ks.forEach(key=>{ const c=$("item-"+key); if(!c) return; c.checked=true;
     const it=ITEMS.find(x=>x.key===key);
     if(it&&it.multi){ if(!document.querySelector(`input[data-cat="${key}"]:checked`)){ const x=document.querySelector(`input[data-cat="${key}"]`); if(x) x.checked=true; } }
     else { const sel=$("prod-"+key); if(sel&&pk[key]&&[...sel.options].some(o=>o.value===pk[key])) sel.value=pk[key]; } });
   rebuild(); }));
+$("starterX").addEventListener("click",()=>{ starterOpen=false; $("starter").hidden=true; });
 $("starterAll").addEventListener("click",()=>{ startStep("Načítaná vzorová kúpeľňa."); const d=readState(); applyPreset(Object.assign({},PRESETS.typical,{L:d.L,W:d.W,H:d.H,door:d.door,win:d.win,wallTile:$("wallTile").value,floorTile:$("floorTile").value})); rebuild(); });
 $("wContinue").addEventListener("click",()=>showWelcome(false));
 const kb=n=>n>1048576?(n/1048576).toFixed(1)+" MB":Math.max(1,Math.round(n/1024))+" kB";
